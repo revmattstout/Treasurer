@@ -37,6 +37,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from email.utils import parseaddr, parsedate_to_datetime
+from html.parser import HTMLParser
 
 from . import ai, services
 from .importers import ImportError_, decode
@@ -155,14 +156,103 @@ def _clean_subject(subject):
     return re.sub(r"\breceipts?\b[:\s-]*", "", s, flags=re.IGNORECASE).strip(" -:")
 
 
+FORWARD_RE = re.compile(r"^\s*(-{2,}\s*Forwarded message\s*-{2,}|Begin forwarded message:|"
+                        r"-{2,}\s*Original Message\s*-{2,}|From:\s.+\n\s*(Sent|Date):)",
+                        re.IGNORECASE | re.MULTILINE)
+
+
+class _TextFromHTML(HTMLParser):
+    """Readable text from an HTML email: drops scripts/styles, keeps line
+    breaks at blocks and table rows so order lines and totals stay together."""
+    BLOCK = {"br", "p", "div", "tr", "li", "h1", "h2", "h3", "h4", "h5", "h6", "table", "section", "blockquote"}
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.out, self.skip = [], 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ("script", "style", "head", "title"):
+            self.skip += 1
+        elif tag in self.BLOCK:
+            self.out.append("\n")
+        elif tag in ("td", "th"):
+            self.out.append("  ")
+
+    def handle_endtag(self, tag):
+        if tag in ("script", "style", "head", "title"):
+            self.skip = max(0, self.skip - 1)
+        elif tag in self.BLOCK:
+            self.out.append("\n")
+
+    def handle_data(self, data):
+        if not self.skip:
+            self.out.append(data)
+
+
+def html_to_text(html):
+    p = _TextFromHTML()
+    try:
+        p.feed(html)
+        p.close()
+    except Exception:
+        pass
+    lines = [" ".join(ln.split()) for ln in "".join(p.out).splitlines()]
+    out, blank = [], False
+    for ln in lines:
+        if ln:
+            out.append(ln)
+            blank = False
+        elif not blank and out:
+            out.append("")
+            blank = True
+    return "\n".join(out).strip()
+
+
+def _content(part):
+    try:
+        return part.get_content()
+    except (LookupError, UnicodeDecodeError, AttributeError):
+        payload = part.get_payload(decode=True) or b""
+        return decode(payload) if isinstance(payload, bytes) else str(payload)
+
+
+def body_text(msg):
+    """(text, html) of a message body. Text comes from the plain part if
+    there is one, else converted from the HTML part."""
+    plain = msg.get_body(preferencelist=("plain",))
+    html_part = msg.get_body(preferencelist=("html",))
+    html = _content(html_part) if html_part is not None else None
+    text = _content(plain) if plain is not None else ""
+    if html and len(text.strip()) < 40:
+        text = html_to_text(html)
+    return text.strip(), html
+
+
+def _forwarded_message(msg):
+    """The inner message of a 'forward as attachment' email, if any."""
+    for part in msg.walk():
+        if part.get_content_type() == "message/rfc822":
+            inner = part.get_payload()
+            if isinstance(inner, list) and inner:
+                inner = inner[0]
+            if hasattr(inner, "get_body"):
+                return inner
+    return None
+
+
+def is_forward(subject, text):
+    return bool(re.match(r"^\s*(fwd?|fw)\s*:", subject or "", re.IGNORECASE) or FORWARD_RE.search(text or ""))
+
+
 def _purpose(msg, subject):
     body = ""
     part = msg.get_body(preferencelist=("plain",))
     if part is not None:
-        try:
-            body = part.get_content()
-        except (LookupError, UnicodeDecodeError):
-            body = ""
+        body = _content(part)
+    # Only the note typed above a forwarded message describes the purpose
+    m = FORWARD_RE.search(body)
+    if m:
+        body = body[:m.start()]
     first = next((ln.strip() for ln in body.splitlines()
                   if ln.strip() and not ln.startswith(">") and not ln.lower().startswith(("sent from", "--"))), "")
     bits = [b for b in (_clean_subject(subject), first) if b]
@@ -186,11 +276,15 @@ def _check_desc(r):
 
 
 def _attachments(msg):
-    """Yield (filename, bytes) for every file in the message, including
-    inline photos (phones often send pictures without a filename)."""
+    """Yield (filename, bytes, embedded) for every file in the message,
+    including inline photos (phones often send pictures without a filename).
+    `embedded` means an image the HTML body displays (logos, product photos
+    in an order email), as opposed to a file attached on its own."""
     n = 0
+    html_part = msg.get_body(preferencelist=("html",))
+    html = (_content(html_part) or "").lower() if html_part is not None else ""
     for part in msg.walk():
-        if part.is_multipart():
+        if part.is_multipart() or part.get_content_type() == "message/rfc822":
             continue
         ctype = part.get_content_type()
         filename = part.get_filename()
@@ -205,7 +299,9 @@ def _attachments(msg):
         # Skip tiny inline images such as email signature logos
         if ctype.startswith("image/") and len(data) < 15_000 and part.get("Content-ID"):
             continue
-        yield os.path.basename(filename.replace("\\", "/")), data
+        cid = (part.get("Content-ID") or "").strip("<> ").lower()
+        embedded = bool(cid) and ctype.startswith("image/") and f"cid:{cid}" in html
+        yield os.path.basename(filename.replace("\\", "/")), data, embedded
 
 
 def _sender_authenticated(msg, sender):
@@ -256,8 +352,15 @@ def process_message(conn, receipts_dir, raw, allowed, require_auth, summary):
     results = []
     purpose = _purpose(msg, subject)
     received = _received_date(msg)
+    text, html = body_text(msg)
+    inner = _forwarded_message(msg)
+    forwarded = inner is not None or is_forward(subject, text)
+    attachments = [(f, d) for f, d, embedded in _attachments(msg)
+                   # In a forwarded email, pictures shown in the body are part of the
+                   # message (logos, product photos), not receipts of their own
+                   if not (forwarded and embedded)]
     found = False
-    for filename, data in _attachments(msg):
+    for filename, data in attachments:
         found = True
         kind = classify(filename, subject, data)
         note = f"emailed by {sender}"
@@ -296,7 +399,32 @@ def process_message(conn, receipts_dir, raw, allowed, require_auth, summary):
             summary.errors.append(f"{filename} (from {sender}): {e}")
             results.append(f"{filename}: error: {e}")
     if not found:
-        finish("no_attachments", "no attachments found")
+        # No attachment: the email itself may be the receipt (e.g. a forwarded
+        # order confirmation)
+        if inner is not None:
+            text, html = body_text(inner)
+        if len("".join(text.split())) < 20:
+            finish("no_attachments", "no attachments and no message text to read")
+            return True
+        try:
+            r = services.add_receipt_from_email(conn, receipts_dir, subject, text, html,
+                                                purpose=purpose, forwarded=forwarded)
+        except Exception as e:  # never let one email stop the inbox check
+            summary.errors.append(f"email body (from {sender}): {e}")
+            finish("error", f"email body: error: {e}")
+            return True
+        if r.get("not_receipt"):
+            finish("no_attachments", "no attachments, and the message didn't look like a receipt"
+                   + (f" ({r['error']})" if r.get("error") else ""))
+            return True
+        summary.receipts += 1
+        desc = "email body read as a receipt" + (", matched" if r["matched"] else ", not matched yet")
+        if r["error"]:
+            desc += f" (couldn't read automatically: {r['error']})"
+        elif not r["read"]:
+            desc += " (enter the total and date on the Receipts page)"
+        finish("imported", desc)
+        return True
     else:
         finish("error" if any(": error:" in r for r in results) else "imported", "\n".join(results))
     return True

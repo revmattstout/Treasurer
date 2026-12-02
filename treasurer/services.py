@@ -115,3 +115,47 @@ def add_receipt(conn, receipts_dir, filename, data, use_ai=True, purpose=None):
     conn.commit()
     rid = cur.lastrowid
     return {"id": rid, "read": read, "error": error, "matched": bool(auto_match(conn, rid))}
+
+
+RECEIPT_WORDS = ("receipt", "order", "invoice", "purchase", "payment", "paid", "total", "confirmation")
+
+
+def add_receipt_from_email(conn, receipts_dir, subject, text, html=None, purpose=None, forwarded=False):
+    """Make a receipt from an email's body (no attachment), e.g. a forwarded
+    order confirmation. Returns the add_receipt result, or {"not_receipt": True}."""
+    info, read, error = None, False, None
+    if ai.enabled():
+        cats = [r["name"] for r in conn.execute("SELECT name FROM categories WHERE kind='expense' ORDER BY name")]
+        try:
+            info = ai.read_receipt_text(text, cats)
+            read = True
+        except ai.AIError as e:
+            error = str(e)
+        if info is not None and info.document_type != "receipt":
+            return {"not_receipt": True}
+    elif not (forwarded or any(w in f"{subject} {text[:3000]}".lower() for w in RECEIPT_WORDS)):
+        return {"not_receipt": True}
+    if info is None and not forwarded and error:
+        # Couldn't read it and nothing suggests it's a receipt: don't guess
+        return {"not_receipt": True, "error": error}
+    # Keep the email so it can be viewed later (served with scripts/remote content blocked)
+    if html:
+        stored = store_file(receipts_dir, "email-receipt.html", html.encode("utf-8"))
+    else:
+        stored = store_file(receipts_dir, "email-receipt.txt", text.encode("utf-8"))
+    fields = {"date": None, "amount": None, "vendor": None, "category": None, "purpose": purpose}
+    if info is not None:
+        fields.update(vendor=info.vendor, amount=abs(info.total) if info.total is not None else None,
+                      category=info.category, purpose=purpose or info.purpose)
+        try:
+            fields["date"] = parse_date(info.date) if info.date else None
+        except ValueError:
+            pass
+    name = (f"Email: {subject}"[:120]) if subject else "Email receipt"
+    cur = conn.execute(
+        "INSERT INTO receipts(original_name, stored_name, date, amount, vendor, category, purpose) "
+        "VALUES (?,?,?,?,?,?,?)",
+        (name, stored, fields["date"], fields["amount"], fields["vendor"], fields["category"], fields["purpose"]))
+    conn.commit()
+    rid = cur.lastrowid
+    return {"id": rid, "read": read, "error": error, "matched": bool(auto_match(conn, rid))}

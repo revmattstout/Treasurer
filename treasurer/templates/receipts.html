@@ -14,6 +14,7 @@
   <a class="thumb" href="{{ url_for('main.receipt_file', rid=r.id) }}" target="_blank">
     {% if r.stored_name.endswith(('.jpg','.jpeg','.png','.gif','.webp')) %}
       <img class="thumb" src="{{ url_for('main.receipt_file', rid=r.id) }}" alt="Receipt {{ r.original_name }}">
+    {% elif r.stored_name.endswith(('.html','.txt')) %}✉ Email · open
     {% else %}{{ r.original_name.rsplit('.',1)[-1]|upper }} · open{% endif %}
   </a>
   <div>

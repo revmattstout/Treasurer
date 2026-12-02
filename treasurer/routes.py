@@ -473,7 +473,17 @@ def receipt_file(rid):
     r = get_db().execute("SELECT stored_name FROM receipts WHERE id=?", (rid,)).fetchone()
     if not r:
         abort(404)
-    return send_from_directory(current_app.config["RECEIPTS_DIR"], r["stored_name"])
+    resp = send_from_directory(current_app.config["RECEIPTS_DIR"], r["stored_name"])
+    if r["stored_name"].endswith((".html", ".txt")):
+        # A saved email: show it, but never run its scripts, submit its forms
+        # or load remote content (tracking pixels).
+        resp.headers["Content-Security-Policy"] = (
+            "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'")
+        resp.headers["X-Content-Type-Options"] = "nosniff"
+        if r["stored_name"].endswith(".txt"):
+            resp.mimetype = "text/plain"
+            resp.charset = "utf-8"
+    return resp
 
 
 @bp.route("/receipts/<int:rid>", methods=["POST"])

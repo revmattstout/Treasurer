@@ -118,6 +118,7 @@ Gmail won't accept the account's regular password here, so you need the app pass
 
 **What happens to each attachment:**
 
+- **Forwarded receipt emails** (order confirmations, invoices, online payment receipts) with no attachment: the email's text is read as the receipt. This also works for "Forward as attachment". Logos and product pictures inside a forwarded email are ignored. Anything you type above the forwarded part becomes the receipt's purpose. Emails that aren't receipts are logged and skipped. A copy of the email is kept for viewing, shown with scripts and remote images blocked.
 - **Photos and non-statement PDFs** become receipts. The subject and the first line of the message become the receipt's purpose, for example "Pizza for Tuesday worship".
 - **OFX/QFX files and bank CSVs** are imported as bank statements. Put **statement** in the subject for a PDF statement. Add **checking** or **savings** to the subject to label the account.
 - **Giving CSVs** are imported as gifts. They're recognized by their columns, or put **giving** or the platform name in the subject.
