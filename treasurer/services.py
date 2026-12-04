@@ -30,6 +30,12 @@ def import_bank(conn, filename, data, account=None, source_note=None):
     else:
         records = parse_bank_file(filename, data, account)
     note = "; ".join(x for x in (source_note, note) if x) or None
+    return store_bank_records(conn, records, filename, note)
+
+
+def store_bank_records(conn, records, filename, note=None):
+    """Save bank transactions (skipping ones already on file), then
+    categorize them and match receipts and check photos."""
     import_id = _record_import(conn, "bank", filename, note)
     added = 0
     for r in records:

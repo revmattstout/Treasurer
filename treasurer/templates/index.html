@@ -2,6 +2,7 @@
 {% block title %}Dashboard{% endblock %}
 {% block content %}
 <h1>Dashboard</h1>
+{% if bank_error %}<div class="callout"><b>Bank connection needs attention:</b> {{ bank_error }} <a href="{{ url_for('main.bank') }}">Open bank connection</a></div>{% endif %}
 
 {% if not months %}
 <div class="panel">

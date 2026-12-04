@@ -99,7 +99,9 @@ def index():
         "unmatched_receipts": conn.execute("SELECT COUNT(*) FROM receipts WHERE transaction_id IS NULL").fetchone()[0],
     }
     imports = conn.execute("SELECT * FROM imports ORDER BY id DESC LIMIT 8").fetchall()
-    return render_template("index.html", months=months, latest=latest, counts=counts, imports=imports)
+    bank_error = get_setting(conn, "simplefin_last_error") if get_setting(conn, "simplefin_access") else None
+    return render_template("index.html", months=months, latest=latest, counts=counts, imports=imports,
+                           bank_error=bank_error)
 
 
 # ---------------------------------------------------------------- uploads
@@ -621,6 +623,56 @@ def report_csv(month):
     return Response(report_csv_text(conn, month), mimetype="text/csv",
                     headers={"Content-Disposition": f"attachment; filename=wesley-report-{month}.csv"})
 
+
+
+# ---------------------------------------------------------------- bank connection (SimpleFIN)
+
+@bp.route("/bank", methods=["GET", "POST"])
+def bank():
+    from . import simplefin
+    conn = get_db()
+    secret = current_app.secret_key
+    if request.method == "POST":
+        action = request.form.get("action")
+        try:
+            if action == "connect":
+                accts = simplefin.connect_with_token(conn, secret, request.form.get("token", ""))
+                flash(f"Connected. SimpleFIN found {len(accts)} account(s). Check the names below, then "
+                      "click Sync now (or wait: it syncs automatically twice a day).", "success")
+            elif action == "accounts":
+                for a in conn.execute("SELECT id FROM simplefin_accounts").fetchall():
+                    key = a["id"]
+                    label = (request.form.get(f"label_{key}") or "").strip() or None
+                    start = request.form.get(f"start_{key}") or None
+                    if start:
+                        start = parse_date(start)
+                    conn.execute("UPDATE simplefin_accounts SET enabled=?, label=COALESCE(?, name), start_date=? "
+                                 "WHERE id=?", (1 if request.form.get(f"enabled_{key}") else 0, label, start, key))
+                conn.commit()
+                flash("Account settings saved.", "success")
+            elif action == "sync":
+                r = simplefin.sync(conn, secret)
+                flash(r["message"], "success")
+                for e in r["errors"]:
+                    flash(f"SimpleFIN: {e}", "error")
+            elif action == "disconnect":
+                simplefin.disconnect(conn)
+                flash("Bank disconnected. Transactions already imported are kept. To stop SimpleFIN entirely, "
+                      "also cancel the connection on the SimpleFIN Bridge website.", "success")
+        except simplefin.SimpleFINError as e:
+            set_setting(conn, "simplefin_last_error", str(e))
+            conn.commit()
+            flash(str(e), "error")
+        except ValueError as e:
+            flash(str(e), "error")
+        return redirect(url_for("main.bank"))
+    accounts = conn.execute("SELECT * FROM simplefin_accounts ORDER BY bank, name").fetchall()
+    labels = [r[0] for r in conn.execute(
+        "SELECT DISTINCT account FROM transactions WHERE account IS NOT NULL ORDER BY account")]
+    return render_template("bank.html", connected=simplefin.connected(conn), accounts=accounts, labels=labels,
+                           last_sync=get_setting(conn, "simplefin_last_sync"),
+                           last_error=get_setting(conn, "simplefin_last_error"),
+                           every=simplefin.SYNC_EVERY_HOURS)
 
 
 # ---------------------------------------------------------------- settings

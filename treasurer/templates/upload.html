@@ -5,6 +5,7 @@
 <h1>Upload</h1>
 <p class="muted">Re-uploading a file, or a statement that overlaps an earlier one, is safe. Rows already on file are skipped.</p>
 
+<p class="small"><a href="{{ url_for('main.bank') }}">Link the bank instead</a> to get transactions automatically, without uploading statements.</p>
 <div class="grid">
   <form class="panel" method="post" action="{{ url_for('main.upload_bank') }}" enctype="multipart/form-data">
     {{ csrf() }}

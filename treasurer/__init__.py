@@ -100,7 +100,9 @@ def create_app(test_config=None):
             and (os.environ.get("FLASK_DEBUG") != "1" or os.environ.get("WERKZEUG_RUN_MAIN") == "true")):
         from .mailbox import start_poller
         from .mailer import configured as mailer_configured, start_scheduler
+        from .simplefin import start_sync_thread
         start_poller(app)
+        start_sync_thread(app)
         if mailer_configured():
             start_scheduler(app)
 

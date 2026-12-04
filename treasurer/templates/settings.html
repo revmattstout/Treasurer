@@ -3,6 +3,7 @@
 {% block title %}Settings{% endblock %}
 {% block content %}
 <h1>Settings</h1>
+<p><a class="btn secondary" href="{{ url_for('main.bank') }}">Bank connection (automatic transactions)</a></p>
 <div class="grid">
   <form class="panel" method="post">
     {{ csrf() }}<input type="hidden" name="action" value="general">

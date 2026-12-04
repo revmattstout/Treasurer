@@ -127,6 +127,20 @@ CREATE TABLE IF NOT EXISTS report_sends (
 -- One automatic send per report month
 CREATE UNIQUE INDEX IF NOT EXISTS idx_sends_sched ON report_sends(month) WHERE scheduled = 1;
 
+-- Bank accounts linked through SimpleFIN Bridge (the access URL itself is
+-- stored encrypted in settings.simplefin_access)
+CREATE TABLE IF NOT EXISTS simplefin_accounts (
+    id TEXT PRIMARY KEY,             -- SimpleFIN's account id
+    bank TEXT,
+    name TEXT,                       -- the bank's account name
+    label TEXT,                      -- account name used in the app (e.g. "Checking")
+    enabled INTEGER NOT NULL DEFAULT 1,
+    start_date TEXT,                 -- first day to import (optional)
+    balance REAL,
+    balance_date TEXT,
+    last_synced TEXT
+);
+
 CREATE TABLE IF NOT EXISTS narratives (
     month TEXT PRIMARY KEY,
     text TEXT NOT NULL,

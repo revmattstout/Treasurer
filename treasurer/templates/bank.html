@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf with context %}
+{% block title %}Bank connection{% endblock %}
+{% block content %}
+<h1>Bank connection</h1>
+
+{% if not connected %}
+<div class="panel">
+  <p style="margin-top:0">Link the Wesley's bank through <b>SimpleFIN Bridge</b> and new transactions arrive automatically, about twice a day, with no statement uploads. Access is <b>read-only</b>: SimpleFIN can see transactions and balances but can't move money, and your online-banking password is never given to this app.</p>
+  <ol>
+    <li>Go to <a href="https://www.simplefin.org/" target="_blank" rel="noopener">simplefin.org</a>, open <b>SimpleFIN Bridge</b> and create an account (about $15/year).</li>
+    <li>In SimpleFIN Bridge, click to connect a bank, find the Wesley's bank, and sign in with the online-banking login.</li>
+    <li>In SimpleFIN Bridge, create a new <b>app connection</b>. It shows a <b>setup token</b>, a long string of letters and numbers.</li>
+    <li>Paste the setup token here. It works once, so if anything goes wrong, make a new one.</li>
+  </ol>
+  <form method="post" class="row">
+    {{ csrf() }}<input type="hidden" name="action" value="connect">
+    <input type="password" name="token" placeholder="Paste the SimpleFIN setup token" autocomplete="off" style="flex:1;min-width:260px" required>
+    <button>Connect bank</button>
+  </form>
+  <p class="small muted" style="margin-bottom:0">Uploading statements and emailing PDFs keep working too, for older months or as a backup.</p>
+</div>
+{% else %}
+<div class="panel">
+  <div class="row" style="justify-content:space-between">
+    <div><span class="chip ok">✓ Connected</span>
+      <span class="small muted">Syncs about every {{ every|int }} hours · last sync: {{ last_sync or 'not yet' }}</span></div>
+    <form method="post" class="inline">{{ csrf() }}<input type="hidden" name="action" value="sync"><button>Sync now</button></form>
+  </div>
+  {% if last_error %}<div class="callout" style="margin-bottom:0"><b>Needs attention:</b> {{ last_error }}
+    <div class="small">If the bank asks you to sign in again, do that on the SimpleFIN Bridge website. If the connection was cancelled, disconnect below and connect with a new setup token.</div></div>{% endif %}
+</div>
+
+<h2>Accounts</h2>
+<form class="panel table-scroll" method="post">
+  {{ csrf() }}<input type="hidden" name="action" value="accounts">
+  <datalist id="labels">{% for l in labels %}<option value="{{ l }}">{% endfor %}</datalist>
+  <table>
+    <thead><tr><th>Import</th><th>Bank account</th><th class="num">Balance</th><th>Name in reports</th><th>Import from</th><th>Last synced</th></tr></thead>
+    <tbody>
+    {% for a in accounts %}
+    <tr>
+      <td><input type="checkbox" name="enabled_{{ a.id }}" {{ 'checked' if a.enabled }} aria-label="Import {{ a.name }}"></td>
+      <td>{{ a.name }}<div class="small muted">{{ a.bank }}</div></td>
+      <td class="num">{{ a.balance|money }}<div class="small muted">{{ a.balance_date or '' }}</div></td>
+      <td><input type="text" name="label_{{ a.id }}" value="{{ a.label or a.name }}" list="labels" style="width:170px" aria-label="Name in reports for {{ a.name }}"></td>
+      <td>{% if a.last_synced %}<span class="small muted">already importing</span>{% else %}<input type="date" name="start_{{ a.id }}" value="{{ a.start_date or '' }}" aria-label="Import from"><div class="small muted">blank = right after your last uploaded statement</div>{% endif %}</td>
+      <td class="small">{{ a.last_synced or '—' }}</td>
+    </tr>
+    {% else %}<tr><td colspan="6" class="muted">SimpleFIN hasn't listed any accounts yet. Try Sync now in a few minutes.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+  <p class="small muted">Use the same <b>name in reports</b> as your uploaded statements (e.g. “Checking”) so the account's history stays together. Transactions already on file from an uploaded statement aren't imported twice.</p>
+  <button>Save</button>
+</form>
+
+<details class="panel">
+  <summary>Disconnect</summary>
+  <p class="small">Stops automatic imports and deletes the saved connection from this app. Transactions already imported are kept. To stop SimpleFIN from accessing the bank too, also remove the app connection on the SimpleFIN Bridge website.</p>
+  <form method="post" onsubmit="return confirm('Disconnect the bank?')">{{ csrf() }}<input type="hidden" name="action" value="disconnect"><button class="danger">Disconnect bank</button></form>
+</details>
+{% endif %}
+{% endblock %}

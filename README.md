@@ -100,6 +100,26 @@ Copy `.env.example` to `.env` and fill it in, or set these as environment variab
 
 When Claude is on, receipt images, PDF statements and transaction descriptions are sent to Anthropic's API. The narrative prompt receives report totals but not donor names.
 
+## Linking the bank (automatic transactions)
+
+Instead of uploading statements, link the bank through **SimpleFIN Bridge** (about $15/year). Access is read-only, and the banking password is never given to the app.
+
+1. Go to simplefin.org, open **SimpleFIN Bridge** and create an account.
+2. Connect the Wesley's bank there, signing in with the online-banking login.
+3. In SimpleFIN Bridge, create an **app connection** and copy the **setup token**.
+4. In the app, open **Settings → Bank connection**, paste the token, and click **Connect bank**.
+5. Check each account's **name in reports**. Use the same name as your uploaded statements (e.g. "Checking"), so its history stays together.
+6. Click **Sync now**.
+
+**After that:**
+
+- **Automatic syncing:** the app syncs about every 12 hours (`SIMPLEFIN_SYNC_HOURS`). New transactions are categorized, and receipts and check photos are matched, the same as uploads.
+- **Ending balances** come from the bank, so reports show month-end balances.
+- **No duplicates:** the first sync starts the day after your last uploaded statement for that account. You can pick a different start date. Anything already on an uploaded statement isn't imported twice.
+- **If the bank asks you to sign in again** (this happens occasionally), the dashboard shows a "Bank connection needs attention" notice. Sign in again on the SimpleFIN Bridge website.
+- **Disconnecting** keeps already-imported transactions. Also remove the app connection on SimpleFIN Bridge to stop access entirely.
+- **Security:** the connection is stored encrypted with the app's `SECRET_KEY`. On Render that key is generated once and kept; if it ever changes, connect again with a new setup token.
+
 ## Emailing files in
 
 You can email attachments to a dedicated inbox, and the app imports them the same way as uploads.
