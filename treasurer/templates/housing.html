@@ -49,6 +49,7 @@
               <label>Move-in date</label><input type="date" name="move_in" value="{{ res.move_in }}" required>
               <label>Move-out date (last day)</label><input type="date" name="move_out" value="{{ res.move_out or '' }}">
               <label>Rent also paid by (names, comma-separated)</label><input type="text" name="other_names" value="{{ res.other_names or '' }}" placeholder="e.g. a parent">
+              <label>Owed when rent tracking started (use a minus sign if they'd paid ahead)</label><input type="text" name="opening_balance" inputmode="decimal" value="{{ '%.2f'|format(res.opening_balance) if res.opening_balance else '' }}" placeholder="0.00">
               <button class="secondary">Save</button>
             </form>
             <form method="post" class="row">{{ csrf() }}<input type="hidden" name="back" value="{{ back }}">

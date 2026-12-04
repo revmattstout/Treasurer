@@ -84,40 +84,73 @@ def payments(conn, stays):
     return sorted(out, key=lambda p: p["date"])
 
 
-def dues(stays, through_month):
+def tracking_start(conn):
+    """First month rent is charged in the app. Months before it aren't charged,
+    because the app has no payment records for them (otherwise returning
+    residents look like they owe for every month since they first moved in,
+    and new payments get used up on those months). Set on the Rent status
+    page; by default the month of the earliest rent payment on record."""
+    from .db import get_setting
+    chosen = get_setting(conn, "rent_tracking_start")
+    if chosen:
+        return chosen
+    firsts = [r[0] for r in conn.execute(
+        "SELECT MIN(date) FROM donations WHERE kind='rent' UNION ALL "
+        "SELECT MIN(COALESCE(t.date, b.received_date)) FROM checks c JOIN check_batches b ON b.id=c.batch_id "
+        "LEFT JOIN transactions t ON t.id=c.transaction_id WHERE c.kind='rent' UNION ALL "
+        "SELECT MIN(date) FROM rent_payments UNION ALL "
+        "SELECT MIN(date) FROM transactions WHERE category='Student Housing Rent' AND amount > 0") if r[0]]
+    if firsts:
+        return month_of(min(firsts))
+    first_move_in = conn.execute("SELECT MIN(move_in) FROM residents").fetchone()[0]
+    return month_of(first_move_in) if first_move_in else date.today().strftime("%Y-%m")
+
+
+def dues(stays, through_month, start_month=None):
     """[(month, rent, stay)] for every month owed up to through_month."""
     out = []
     for s in stays:
-        first = month_of(s["move_in"])
+        first = max(month_of(s["move_in"]), start_month or "0000-00")
         last = month_of(s["move_out"]) if s["move_out"] else through_month
         for m in months_between(first, min(last, through_month)):
             out.append((m, s["rent"], s))
     return sorted(out, key=lambda x: x[0])
 
 
-def ledger(conn, stays, month, today=None):
-    """Rent status of one person for `month`, counting payments made to date."""
+def ledger(conn, stays, month, today=None, start=None):
+    """Rent status of one person for `month`, counting payments made to date.
+
+    Payments are applied to the oldest month owed first (after any opening
+    balance), so a lump sum covers later months and a late payment catches up
+    an earlier month before the current one."""
     today = today or date.today().isoformat()
+    start = start or tracking_start(conn)
     pays = [p for p in payments(conn, stays) if p["date"] <= today]
+    # Payments made long before rent tracking starts belong to months that aren't charged
+    cutoff = (date.fromisoformat(start + "-01") - timedelta(days=EARLY_PAYMENT_DAYS)).isoformat()
+    pays = [p for p in pays if p["date"] >= cutoff]
     paid = round(sum(p["amount"] for p in pays), 2)
+    opening = round(sum((s["opening_balance"] or 0) for s in stays), 2)  # + owed / - credit at the start
     # Dues far enough ahead to show how far a lump sum reaches
     horizon = max(month, month_of(today))
     horizon_end = max([horizon] + [month_of(s["move_out"]) for s in stays if s["move_out"]])
-    all_dues = dues(stays, shift_month(horizon_end, 12))
-    remaining, paid_through, partial = paid, None, 0.0
-    status_by_month = {}
+    all_dues = dues(stays, shift_month(horizon_end, 12), start)
+    remaining = round(paid - opening, 2)  # an opening balance owed is paid off first; a credit adds
+    paid_through, partial = None, 0.0
+    status_by_month, months = {}, []
     for m, rent, _ in all_dues:
         if remaining >= rent - 0.004:
-            remaining = round(remaining - rent, 2)
+            applied, st = rent, "paid"
             paid_through = m
-            status_by_month[m] = "paid"
         elif remaining > 0.004:
+            applied, st = remaining, "partial"
             partial = remaining
-            status_by_month[m] = "partial"
-            remaining = 0.0
         else:
-            status_by_month[m] = "unpaid"
-    due_to_date = round(sum(r for m, r, _ in all_dues if m <= month), 2)
+            applied, st = 0.0, "unpaid"
+        remaining = round(max(remaining - applied, 0.0), 2) if remaining > 0 else remaining
+        status_by_month[m] = st
+        months.append({"month": m, "rent": rent, "applied": round(applied, 2), "status": st})
+    due_to_date = round(sum(r for m, r, _ in all_dues if m <= month) + opening, 2)
     this_month = [(r, s) for m, r, s in all_dues if m == month]
     lo, hi = month_bounds(month)
     return {
@@ -129,17 +162,21 @@ def ledger(conn, stays, month, today=None):
         "partial_amount": round(partial, 2) if status_by_month.get(month) == "partial" else 0.0,
         "paid_through": paid_through,
         "total_paid": paid,
+        "opening_balance": opening,
         "balance": round(paid - due_to_date, 2),          # + credit / - owed, through this month
         "paid_in_month": round(sum(p["amount"] for p in pays if lo <= p["date"] <= hi), 2),
         "payments": pays,
+        "months": [m for m in months if m["month"] <= max(month, month_of(today))],
+        "start": start,
     }
 
 
 def rent_roll(conn, month, today=None):
     """Everyone who owes rent in `month`, with their status, plus totals."""
     rows = []
+    start = tracking_start(conn)
     for key, stays in people(conn).items():
-        led = ledger(conn, stays, month, today)
+        led = ledger(conn, stays, month, today, start)
         if led["lives_here"]:
             stay = next(s for s in reversed(stays) if month_of(s["move_in"]) <= month and
                         (not s["move_out"] or month_of(s["move_out"]) >= month))
@@ -158,6 +195,7 @@ def rent_roll(conn, month, today=None):
         "owed": round(sum(-r["balance"] for r in rows if r["balance"] < 0), 2),
         "occupied": len(rows),
         "rooms": room_count,
+        "start": start,
     }
 
 

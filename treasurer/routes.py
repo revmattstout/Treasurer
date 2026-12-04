@@ -534,10 +534,12 @@ def housing():
                              (name, f.get("room_id", type=int), move_in, (f.get("other_names") or "").strip() or None))
                 flash(f"{name} added, moving in {move_in}.", "success")
             elif action == "edit_resident":
-                conn.execute("UPDATE residents SET name=?, move_in=?, move_out=?, other_names=? WHERE id=?",
+                ob = parse_amount(f.get("opening_balance")) if (f.get("opening_balance") or "").strip() else None
+                conn.execute("UPDATE residents SET name=?, move_in=?, move_out=?, other_names=?, opening_balance=? "
+                             "WHERE id=?",
                              ((f.get("name") or "").strip(), _date_or_none(f.get("move_in")),
                               _date_or_none(f.get("move_out")), (f.get("other_names") or "").strip() or None,
-                              f.get("id", type=int)))
+                              ob, f.get("id", type=int)))
                 flash("Resident saved.", "success")
             elif action == "move_out":
                 when = _date_or_none(f.get("move_out")) or date.today().isoformat()
@@ -607,6 +609,13 @@ def housing_rent():
                               amt, (f.get("note") or "").strip() or None))
                 flash(f"Recorded a {amt:,.2f} rent payment. If it was deposited in the bank, categorize that "
                       "deposit as Student Housing Rent so the report's totals include it.", "success")
+            elif action == "tracking_start":
+                v = (f.get("start") or "").strip()
+                if v and not MONTH_RE.match(v):
+                    raise ValueError("Pick a month.")
+                set_setting(conn, "rent_tracking_start", v)
+                flash(f"Rent is now tracked from {v}." if v else
+                      "Rent tracking now starts with the earliest rent payment on record.", "success")
             elif action == "assign_name":
                 h.add_other_name(conn, f.get("resident_id", type=int), f.get("name", ""))
                 flash(f"Payments from “{f.get('name')}” now count toward that resident's rent.", "success")
@@ -621,7 +630,8 @@ def housing_rent():
                     {shift_month(date.today().strftime("%Y-%m"), d) for d in range(-11, 4)}, reverse=True)
     unassigned = [d for d in h.rent_deposits(conn) if d["remaining"] > 0.004]
     return render_template("housing_rent.html", roll=roll, month=month, months=months, residents=residents,
-                           unmatched=h.unmatched_payments(conn), unassigned=unassigned)
+                           unmatched=h.unmatched_payments(conn), unassigned=unassigned,
+                           start_chosen=get_setting(conn, "rent_tracking_start"))
 
 
 # ---------------------------------------------------------------- receipts

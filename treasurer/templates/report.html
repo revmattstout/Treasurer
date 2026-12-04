@@ -148,7 +148,7 @@
   {% if hs.behind %}<b class="neg">{{ hs.behind_count }} behind, {{ hs.owed|money }} owed.</b>{% endif %}
   <a class="no-print" href="{{ url_for('main.housing_rent', month=r.month) }}">Rent status</a></p>
   {% if hs.behind %}
-  <table class="small"><tbody>{% for b in hs.behind %}<tr><td>{{ b.name }}</td><td>{{ b.unit }}, {{ b.room }}</td><td>{{ 'partly paid' if b.status == 'partial' else 'not paid' }}</td><td class="num neg">{{ b.owed|money }} owed</td></tr>{% endfor %}</tbody></table>
+  <table class="small"><tbody>{% for b in hs.behind %}<tr><td>{{ b.name }}</td><td>{{ b.unit }}, {{ b.room }}</td><td>{{ 'partly paid' if b.status == 'partial' else 'not paid' }}{% if b.paid_in_month %} <span class="muted">(paid {{ b.paid_in_month|money }} this month)</span>{% endif %}</td><td class="num neg">{{ b.owed|money }} owed</td></tr>{% endfor %}</tbody></table>
   {% endif %}
 </div>
 {% endif %}

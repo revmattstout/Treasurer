@@ -417,5 +417,6 @@ def housing_section(conn, month):
         "expected": roll["expected"], "occupied": roll["occupied"], "rooms": roll["rooms"],
         "paid_count": roll["paid_count"], "behind_count": len(roll["behind"]), "owed": roll["owed"],
         "behind": [{"name": b["name"], "unit": b["unit"], "room": b["room"], "status": b["status"],
-                    "owed": round(-b["balance"], 2)} for b in roll["behind"]],
+                    "owed": round(-b["balance"], 2), "paid_in_month": b["paid_in_month"]} for b in roll["behind"]],
+        "start": roll["start"],
     }

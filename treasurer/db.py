@@ -159,6 +159,7 @@ CREATE TABLE IF NOT EXISTS residents (
     move_in TEXT NOT NULL,
     move_out TEXT,                   -- last night in the room; NULL = still there
     other_names TEXT,                -- other names their rent is paid under (a parent), comma-separated
+    opening_balance REAL,            -- owed (+) or paid ahead (-) when rent tracking started
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -325,6 +326,8 @@ def init_db(conn):
     if conn.execute("SELECT COUNT(*) FROM rooms").fetchone()[0] == 0:
         conn.executemany("INSERT INTO rooms(unit, room, rent, sort) VALUES (?,?,?,?)", DEFAULT_ROOMS)
     _upgrade_room_layout(conn)
+    if "opening_balance" not in {r[1] for r in conn.execute("PRAGMA table_info(residents)")}:
+        conn.execute("ALTER TABLE residents ADD COLUMN opening_balance REAL")
     if "transaction_id" not in {r[1] for r in conn.execute("PRAGMA table_info(rent_payments)")}:
         conn.execute("ALTER TABLE rent_payments ADD COLUMN transaction_id INTEGER "
                      "REFERENCES transactions(id) ON DELETE CASCADE")
