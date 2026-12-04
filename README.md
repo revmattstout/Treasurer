@@ -27,6 +27,7 @@ Residents of the student house pay rent through Planning Center, in the same exp
 - **Giving totals:** gift counts, donor counts, and the average gift leave rent out.
 - **Fees:** Planning Center fees on rent are included under processing fees. The payout reconciliation compares deposits against gifts and rent together, because Planning Center pays both out in the same deposits.
 - **Rent paid by check:** categorize the bank deposit as **Student Housing Rent** and it's included in the rent total.
+- **A resident picked the wrong fund** (e.g. paid rent to "General Fund"): on **Giving & Rent**, change that payment's **Counts as** to **Rent**, or the reverse. The payment moves between giving and rent in every report. Your choice is kept if the file is imported again or the rent fund names change. **undo** goes back to sorting by fund.
 - **Other fund names:** if rent shows up under another fund name (e.g. "Housing Deposit"), add it under **Settings → Student housing rent**.
 
 ### Deposited checks: who gave

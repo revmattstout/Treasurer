@@ -54,6 +54,7 @@ CREATE TABLE IF NOT EXISTS donations (
     method TEXT,
     platform TEXT,
     kind TEXT NOT NULL DEFAULT 'gift',   -- gift | rent (student housing payments)
+    kind_source TEXT,                    -- NULL = from the fund name; 'manual' = set by hand
     import_id INTEGER REFERENCES imports(id),
     fingerprint TEXT NOT NULL UNIQUE
 );
@@ -277,6 +278,8 @@ def init_db(conn):
         conn.execute("INSERT OR IGNORE INTO settings(key, value) VALUES (?,?)", (k, v))
     # Upgrades for databases created by earlier versions
     cols = {r[1] for r in conn.execute("PRAGMA table_info(donations)")}
+    if "kind_source" not in cols:
+        conn.execute("ALTER TABLE donations ADD COLUMN kind_source TEXT")
     if "kind" not in cols:
         conn.execute("ALTER TABLE donations ADD COLUMN kind TEXT NOT NULL DEFAULT 'gift'")
         reclassify_rent(conn)
@@ -301,9 +304,10 @@ def is_rent_fund(fund, patterns):
 
 
 def reclassify_rent(conn):
-    """Re-mark every online payment as rent or gift from its fund name."""
+    """Re-mark online payments as rent or gift from their fund name. Payments
+    changed by hand on the Giving & Rent page keep what was chosen."""
     pats = rent_patterns(conn)
-    for r in conn.execute("SELECT id, fund FROM donations").fetchall():
+    for r in conn.execute("SELECT id, fund FROM donations WHERE kind_source IS NULL").fetchall():
         conn.execute("UPDATE donations SET kind=? WHERE id=?",
                      ("rent" if is_rent_fund(r["fund"], pats) else "gift", r["id"]))
 

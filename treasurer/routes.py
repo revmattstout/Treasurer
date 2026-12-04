@@ -455,6 +455,28 @@ def donations():
     return render_template("donations.html", rows=rows, months=available_months(conn), month=month, kind=kind)
 
 
+@bp.route("/donations/<int:don_id>/kind", methods=["POST"])
+def set_donation_kind(don_id):
+    """Count an online payment as a gift or as rent, e.g. a resident who paid
+    rent but picked the General fund in Planning Center."""
+    conn = get_db()
+    d = conn.execute("SELECT * FROM donations WHERE id=?", (don_id,)).fetchone()
+    if not d:
+        abort(404)
+    choice = request.form.get("kind")
+    if choice == "auto":
+        from .db import is_rent_fund, rent_patterns
+        kind = "rent" if is_rent_fund(d["fund"], rent_patterns(conn)) else "gift"
+        conn.execute("UPDATE donations SET kind=?, kind_source=NULL WHERE id=?", (kind, don_id))
+        flash(f"{d['donor']}'s {d['date']} payment is back to being sorted by its fund ({d['fund']}).", "success")
+    elif choice in ("gift", "rent"):
+        conn.execute("UPDATE donations SET kind=?, kind_source='manual' WHERE id=?", (choice, don_id))
+        flash(f"{d['donor']}'s {d['date']} payment of {d['gross']:,.2f} now counts as "
+              f"{'rent' if choice == 'rent' else 'a gift'}.", "success")
+    conn.commit()
+    return redirect(_back() or url_for("main.donations"))
+
+
 # ---------------------------------------------------------------- receipts
 
 @bp.route("/receipts")
