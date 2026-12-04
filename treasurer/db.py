@@ -8,7 +8,8 @@ CREATE TABLE IF NOT EXISTS categories (
     -- income | expense | payout (online-giving deposits, excluded from income
     -- because the giving records already count those gifts) | transfer
     kind TEXT NOT NULL,
-    monthly_budget REAL
+    monthly_budget REAL,
+    receipt_required INTEGER NOT NULL DEFAULT 1  -- 0 = not flagged when a receipt is missing (e.g. payroll)
 );
 
 CREATE TABLE IF NOT EXISTS rules (
@@ -326,6 +327,12 @@ def init_db(conn):
     if conn.execute("SELECT COUNT(*) FROM rooms").fetchone()[0] == 0:
         conn.executemany("INSERT INTO rooms(unit, room, rent, sort) VALUES (?,?,?,?)", DEFAULT_ROOMS)
     _upgrade_room_layout(conn)
+    if "receipt_required" not in {r[1] for r in conn.execute("PRAGMA table_info(categories)")}:
+        conn.execute("ALTER TABLE categories ADD COLUMN receipt_required INTEGER NOT NULL DEFAULT 1")
+    if not get_setting(conn, "receipt_defaults_v1"):
+        # Payroll has no receipts (pay stubs live with the payroll service)
+        conn.execute("UPDATE categories SET receipt_required=0 WHERE name='Staff & Payroll'")
+        set_setting(conn, "receipt_defaults_v1", "1")
     if "opening_balance" not in {r[1] for r in conn.execute("PRAGMA table_info(residents)")}:
         conn.execute("ALTER TABLE residents ADD COLUMN opening_balance REAL")
     if "transaction_id" not in {r[1] for r in conn.execute("PRAGMA table_info(rent_payments)")}:

@@ -368,7 +368,8 @@ def transactions():
     if flt == "uncategorized":
         sql += " AND t.category IS NULL"
     elif flt == "no_receipt":
-        sql += " AND r.id IS NULL AND t.amount < 0"
+        sql += (" AND r.id IS NULL AND t.amount < 0 AND COALESCE((SELECT receipt_required FROM categories "
+                "WHERE name = t.category), 1) = 1")
     if q:
         sql += " AND t.description LIKE ?"
         params.append(f"%{q}%")
@@ -920,7 +921,10 @@ def settings():
                 except ValueError:
                     b = None
                 conn.execute("UPDATE categories SET monthly_budget=? WHERE name=?", (b, c["name"]))
-            flash("Budgets saved.", "success")
+                if c["kind"] == "expense":
+                    conn.execute("UPDATE categories SET receipt_required=? WHERE name=?",
+                                 (1 if request.form.get(f"receipt_{c['name']}") else 0, c["name"]))
+            flash("Budgets and receipt settings saved.", "success")
         elif action == "add_category":
             name = request.form.get("name", "").strip()
             kind = request.form.get("kind")

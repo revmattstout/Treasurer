@@ -183,6 +183,7 @@
 <div class="panel">
   <p>{{ r.receipts.receipted_count }} of {{ r.receipts.expense_count }} withdrawals have a receipt on file.
   {% if r.receipts.missing %}<b>{{ r.receipts.missing|length }}</b> withdrawal{{ 's' if r.receipts.missing|length != 1 }} of {{ r.receipts.threshold|money }} or more ({{ r.receipts.missing_total|money }} total) {{ 'are' if r.receipts.missing|length != 1 else 'is' }} missing a receipt.{% else %}All withdrawals of {{ r.receipts.threshold|money }} or more have receipts.{% endif %}
+  {% if r.receipts.exempt_categories %}<span class="small muted">Not counted (no receipts needed): {{ r.receipts.exempt_categories|join(', ') }}.</span>{% endif %}
   {% if r.receipts.unmatched_receipts %}<span class="no-print">{{ r.receipts.unmatched_receipts }} uploaded receipt(s) <a href="{{ url_for('main.receipts', filter='unmatched') }}">still need matching</a>.</span>{% endif %}</p>
   {% if r.receipts.missing %}
   <div class="table-scroll">

@@ -228,13 +228,16 @@ def build_report(conn, month):
         return out
 
     expense_rows = conn.execute(
-        "SELECT t.id, t.date, t.description, t.amount, t.category, r.id AS receipt_id "
+        "SELECT t.id, t.date, t.description, t.amount, t.category, r.id AS receipt_id, "
+        "COALESCE(c.receipt_required, 1) AS receipt_required "
         "FROM transactions t LEFT JOIN receipts r ON r.transaction_id = t.id "
         "LEFT JOIN categories c ON c.name = t.category "
         "WHERE t.date BETWEEN ? AND ? AND t.amount < 0 "
         "AND COALESCE(c.kind,'expense') = 'expense' ORDER BY t.date, t.id", (start, end)
     ).fetchall()
-    missing = [dict(r) for r in expense_rows if r["receipt_id"] is None and -r["amount"] >= threshold]
+    # Categories marked "no receipt needed" in Settings (e.g. payroll) aren't flagged or counted
+    needs_receipt = [r for r in expense_rows if r["receipt_required"]]
+    missing = [dict(r) for r in needs_receipt if r["receipt_id"] is None and -r["amount"] >= threshold]
     payees = defaultdict(lambda: [0.0, 0])
     for r in expense_rows:
         p = payees[rule_pattern_from_description(r["description"])]
@@ -250,7 +253,7 @@ def build_report(conn, month):
         "SELECT COUNT(*) FROM receipts WHERE transaction_id IS NULL AND "
         "(date IS NULL OR date BETWEEN ? AND ?)", (start, end)).fetchone()[0]
 
-    receipted = sum(1 for r in expense_rows if r["receipt_id"] is not None)
+    receipted = sum(1 for r in needs_receipt if r["receipt_id"] is not None)
     return {
         "month": month,
         "period": {"start": start, "end": end},
@@ -309,7 +312,9 @@ def build_report(conn, month):
         "transfers_net": cur["transfers_net"],
         "receipts": {
             "threshold": threshold,
-            "expense_count": len(expense_rows),
+            "expense_count": len(needs_receipt),
+            "exempt_categories": [r[0] for r in conn.execute(
+                "SELECT name FROM categories WHERE kind='expense' AND receipt_required=0 ORDER BY name")],
             "receipted_count": receipted,
             "missing": missing,
             "missing_total": round(sum(-r["amount"] for r in missing), 2),
