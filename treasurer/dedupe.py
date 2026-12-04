@@ -45,15 +45,35 @@ def _words(desc):
     return set(re.findall(r"[a-z]{3,}", (desc or "").lower()))
 
 
-def find_pairs(conn, only_ids=None):
-    """Return [(synced_row, uploaded_row), ...] of likely duplicates.
+ALIAS_MIN_MATCHES = 2
+ALIAS_MIN_SHARE = 0.6
+
+
+def _greedy(cands):
+    """One-to-one pairs from (sort key..., s, u) candidates, best first."""
+    used_s, used_u, pairs = set(), set(), []
+    for c in sorted(cands, key=lambda c: c[:4]):
+        s, u = c[4], c[5]
+        if s["id"] in used_s or u["id"] in used_u:
+            continue
+        used_s.add(s["id"])
+        used_u.add(u["id"])
+        pairs.append((s, u))
+    return pairs
+
+
+def analyze(conn, only_ids=None):
+    """Find duplicates. Returns (pairs, aliases):
+      pairs   [(synced_row, uploaded_row), ...]
+      aliases [(synced_account, statement_account, matches), ...] for accounts
+              that go by different names but are evidently the same account
+              (their transactions match), e.g. "CONVENIENCE DRFT 86-9 (9869)"
+              from the bank and "Operating Checking" on uploaded statements.
     With only_ids, only pairs that include one of those transaction ids."""
     synced = conn.execute("SELECT * FROM transactions WHERE fingerprint LIKE 'sfin:%' ORDER BY date, id").fetchall()
-    if not synced:
-        return []
     uploaded = conn.execute("SELECT * FROM transactions WHERE fingerprint NOT LIKE 'sfin:%' ORDER BY date, id").fetchall()
-    if not uploaded:
-        return []
+    if not synced or not uploaded:
+        return [], []
     bank_names = {r["label"]: r["name"] for r in conn.execute("SELECT label, name FROM simplefin_accounts")}
 
     # Date range each source covers, per account (synced by label, uploaded by account name)
@@ -64,45 +84,98 @@ def find_pairs(conn, only_ids=None):
     for r in uploaded:
         lo, hi = u_range.get(r["account"], (r["date"], r["date"]))
         u_range[r["account"]] = (min(lo, r["date"]), max(hi, r["date"]))
+    tol = timedelta(days=DATE_TOLERANCE_DAYS)
 
-    def in_overlap(s, u):
-        """Both rows fall in the period both sources cover (give or take the tolerance)."""
-        slo, shi = s_range[s["account"]]
-        ulo, uhi = u_range[u["account"]]
+    def window(sa, ua):
+        """The period both sources cover for this pair of accounts (give or take the tolerance)."""
+        slo, shi = s_range[sa]
+        ulo, uhi = u_range[ua]
         if max(slo, ulo) > min(shi, uhi):
-            return False  # the two sources don't cover any of the same days
-        tol = timedelta(days=DATE_TOLERANCE_DAYS)
-        lo = date.fromisoformat(max(slo, ulo)) - tol
-        hi = date.fromisoformat(min(shi, uhi)) + tol
-        return all(lo <= date.fromisoformat(d) <= hi for d in (s["date"], u["date"]))
+            return None  # they don't cover any of the same days
+        return (date.fromisoformat(max(slo, ulo)) - tol, date.fromisoformat(min(shi, uhi)) + tol)
+
+    windows = {}
+
+    def in_window(r, w):
+        return w[0] <= date.fromisoformat(r["date"]) <= w[1]
 
     by_amount = {}
     for u in uploaded:
         by_amount.setdefault(round(u["amount"], 2), []).append(u)
 
-    # Candidate pairs, best first: closest date, then most words in common
-    cands = []
-    for s in synced:
-        for u in by_amount.get(round(s["amount"], 2), []):
-            if _days(s["date"], u["date"]) > DATE_TOLERANCE_DAYS:
+    # Every same-amount, nearby-date candidate in a shared period, grouped by account pair
+    groups = {}
+    for s_ in synced:
+        for u in by_amount.get(round(s_["amount"], 2), []):
+            if _days(s_["date"], u["date"]) > DATE_TOLERANCE_DAYS:
                 continue
-            if not _compatible(u["account"], s["account"], bank_names.get(s["account"])):
+            key = (s_["account"], u["account"])
+            if key not in windows:
+                windows[key] = window(*key)
+            w = windows[key]
+            if w is None or not (in_window(s_, w) and in_window(u, w)):
                 continue
-            if not in_overlap(s, u):
-                continue
-            cands.append((_days(s["date"], u["date"]), -len(_words(s["description"]) & _words(u["description"])),
-                          s["id"], u["id"], s, u))
-    cands.sort(key=lambda c: c[:4])
-    used_s, used_u, pairs = set(), set(), []
-    for _, _, sid, uid, s, u in cands:
-        if sid in used_s or uid in used_u:
+            groups.setdefault(key, []).append(
+                (_days(s_["date"], u["date"]), -len(_words(s_["description"]) & _words(u["description"])),
+                 s_["id"], u["id"], s_, u))
+
+    # Which account pairs are the same account?
+    same, aliases = set(), []
+    for (sa, ua), cands in groups.items():
+        if _compatible(ua, sa, bank_names.get(sa)):
+            same.add((sa, ua))
             continue
-        used_s.add(sid)
-        used_u.add(uid)
-        if only_ids is None or sid in only_ids or uid in only_ids:
-            pairs.append((s, u))
+        # Different names: decide from the data. Most transactions in the shared
+        # period must match one-to-one (two different accounts rarely share most
+        # of their amounts and dates).
+        m = len(_greedy(cands))
+        w = windows[(sa, ua)]
+        s_n = sum(1 for r in synced if r["account"] == sa and in_window(r, w))
+        u_n = sum(1 for r in uploaded if r["account"] == ua and in_window(r, w))
+        if m >= ALIAS_MIN_MATCHES and m >= ALIAS_MIN_SHARE * min(s_n, u_n):
+            same.add((sa, ua))
+            if ua:
+                aliases.append((sa, ua, m))
+
+    pairs = _greedy([c for key, cands in groups.items() if key in same for c in cands])
+    if only_ids is not None:
+        pairs = [(s_, u) for s_, u in pairs if s_["id"] in only_ids or u["id"] in only_ids]
     pairs.sort(key=lambda p: (p[0]["date"], p[0]["id"]))
-    return pairs
+    aliases.sort(key=lambda a: -a[2])
+    return pairs, aliases
+
+
+def find_pairs(conn, only_ids=None):
+    """[(synced_row, uploaded_row), ...] of likely duplicates."""
+    return analyze(conn, only_ids)[0]
+
+
+def unify_names(conn, aliases, only_default=True):
+    """Give a bank-connection account the name used on uploaded statements, so
+    the account's history (and its balance in reports) is under one name.
+
+    With only_default, only accounts still using the bank's own name are
+    renamed (a name the treasurer typed on the Bank connection page is kept).
+    Returns [(old_name, new_name), ...]."""
+    done, renamed = set(), []
+    for sa, ua, _m in aliases:
+        if sa in done or not ua or sa == ua:
+            continue
+        acct = conn.execute("SELECT * FROM simplefin_accounts WHERE label=?", (sa,)).fetchone()
+        if only_default and acct and acct["label"] != acct["name"]:
+            continue
+        if conn.execute("SELECT 1 FROM simplefin_accounts WHERE label=?", (ua,)).fetchone():
+            continue  # another bank account already uses that name
+        rename_synced_account(conn, sa, ua)
+        done.add(sa)
+        renamed.append((sa, ua))
+    conn.commit()
+    return renamed
+
+
+def rename_synced_account(conn, old, new):
+    conn.execute("UPDATE simplefin_accounts SET label=? WHERE label=?", (new, old))
+    conn.execute("UPDATE transactions SET account=? WHERE account=? AND fingerprint LIKE 'sfin:%'", (new, old))
 
 
 def merge(conn, keep_id, drop_id):

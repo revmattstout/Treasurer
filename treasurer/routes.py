@@ -630,17 +630,21 @@ def report_csv(month):
 
 @bp.route("/duplicates", methods=["GET", "POST"])
 def duplicates():
-    from .dedupe import find_pairs, merge_pairs
+    from .dedupe import analyze, merge_pairs, unify_names
     conn = get_db()
-    pairs = find_pairs(conn)
+    pairs, aliases = analyze(conn)
     if request.method == "POST":
         chosen = set(request.form.getlist("pair"))
         selected = [(s_, u) for s_, u in pairs if f"{s_['id']}-{u['id']}" in chosen]
         n = merge_pairs(conn, selected)
-        flash(f"Removed {n} duplicate transaction{'s' if n != 1 else ''}. Categories, notes, receipts and checks "
-              "from the removed copies were kept on the remaining ones.", "success")
+        msg = (f"Removed {n} duplicate transaction{'s' if n != 1 else ''}. Categories, notes, receipts and checks "
+               "from the removed copies were kept on the remaining ones.")
+        if request.form.get("unify"):
+            for old, new in unify_names(conn, aliases, only_default=False):
+                msg += f" The bank account “{old}” is now called “{new}”."
+        flash(msg, "success")
         return redirect(url_for("main.duplicates"))
-    return render_template("duplicates.html", pairs=pairs)
+    return render_template("duplicates.html", pairs=pairs, aliases=aliases)
 
 
 # ---------------------------------------------------------------- bank connection (SimpleFIN)
@@ -664,8 +668,13 @@ def bank():
                     start = request.form.get(f"start_{key}") or None
                     if start:
                         start = parse_date(start)
-                    conn.execute("UPDATE simplefin_accounts SET enabled=?, label=COALESCE(?, name), start_date=? "
-                                 "WHERE id=?", (1 if request.form.get(f"enabled_{key}") else 0, label, start, key))
+                    before = conn.execute("SELECT label, name FROM simplefin_accounts WHERE id=?", (key,)).fetchone()
+                    new_label = label or before["name"]
+                    if before["label"] and new_label != before["label"]:
+                        from .dedupe import rename_synced_account
+                        rename_synced_account(conn, before["label"], new_label)  # past transactions too
+                    conn.execute("UPDATE simplefin_accounts SET enabled=?, label=?, start_date=? WHERE id=?",
+                                 (1 if request.form.get(f"enabled_{key}") else 0, new_label, start, key))
                 conn.commit()
                 flash("Account settings saved.", "success")
             elif action == "sync":

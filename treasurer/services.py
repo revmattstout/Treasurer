@@ -49,8 +49,12 @@ def store_bank_records(conn, records, filename, note=None):
             new_ids.add(cur.lastrowid)
     # A statement row and a bank-connection row for the same transaction:
     # keep one (whichever arrived first, the other is merged into it)
-    from .dedupe import find_pairs, merge_pairs
-    dupes = merge_pairs(conn, find_pairs(conn, only_ids=new_ids)) if new_ids else 0
+    from .dedupe import analyze, merge_pairs, unify_names
+    dupes = 0
+    if new_ids:
+        pairs, aliases = analyze(conn, only_ids=new_ids)
+        dupes = merge_pairs(conn, pairs)
+        unify_names(conn, aliases)  # one name per account (only if still the bank's default name)
     added -= dupes
     conn.execute("UPDATE imports SET rows_added=?, rows_skipped=? WHERE id=?",
                  (added, len(records) - added, import_id))

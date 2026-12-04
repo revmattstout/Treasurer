@@ -8,6 +8,12 @@
 {% if pairs %}
 <form method="post">
   {{ csrf() }}
+  {% for sa, ua, m in aliases %}
+  <div class="callout">
+    <b>“{{ sa }}”</b> (from the bank connection) and <b>“{{ ua }}”</b> (on uploaded statements) are the same account: {{ m }} transactions match.
+    <label style="display:block;margin-top:6px"><input type="checkbox" name="unify" value="1" checked> Call it “{{ ua }}” from now on, so its history and balance stay together in reports</label>
+  </div>
+  {% endfor %}
   <div class="row" style="margin-bottom:10px">
     <button>Remove selected duplicates</button>
     <label class="small"><input type="checkbox" checked onclick="document.querySelectorAll('input[name=pair]').forEach(c => c.checked = this.checked)"> Select all ({{ pairs|length }})</label>
