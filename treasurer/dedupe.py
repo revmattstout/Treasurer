@@ -200,6 +200,7 @@ def merge(conn, keep_id, drop_id):
     else:
         conn.execute("UPDATE receipts SET transaction_id=? WHERE transaction_id=?", (keep_id, drop_id))
     conn.execute("UPDATE checks SET transaction_id=? WHERE transaction_id=?", (keep_id, drop_id))
+    conn.execute("UPDATE rent_payments SET transaction_id=? WHERE transaction_id=?", (keep_id, drop_id))
     conn.execute("DELETE FROM transactions WHERE id=?", (drop_id,))
     if drop["import_id"]:
         conn.execute("UPDATE imports SET rows_added=MAX(rows_added-1, 0), rows_skipped=rows_skipped+1 WHERE id=?",

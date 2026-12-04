@@ -32,7 +32,7 @@ Residents of the student house pay rent through Planning Center, in the same exp
 
 ### Student house: rooms and rent status
 
-**Housing → Rooms** lists who is in each room, by unit, with each room's monthly rent. It starts with Unit 1, Rooms A–C at $375 and Units 2–4, Rooms A–D at $475; change the layout under **Rooms and rents**.
+**Housing → Rooms** lists who is in each room, by unit, with each room's monthly rent. There are five units of three rooms each: Unit 1 at $375 and Units 2–5 at $475. Change the layout under **Rooms and rents**.
 
 - **Adding a student:** use **Add student** on a vacant room. Enter their name as it appears in Planning Center and their move-in date.
 - **Moving out:** use **Edit → Move out** when they leave. Their history is kept.
@@ -46,7 +46,9 @@ Residents of the student house pay rent through Planning Center, in the same exp
   - Planning Center payments counted as rent.
   - Photographed rent checks.
   - Payments you record by hand (cash, Venmo).
-  These are matched by name. Payments from a name that matches no resident are listed so you can link them once.
+  - **Rent deposited at the bank:** a deposit categorized **Student Housing Rent** (such as a rent check) appears on **Giving & Rent → Rent deposited at the bank**. Assign it to the student who paid. One deposit can be split between students. Any part already covered by a photographed rent check is counted only once.
+
+  The first three are matched by name. Payments from a name that matches no resident are listed so you can link them once.
 - **Where it shows up:** residents behind on rent appear on the dashboard and in the treasurer's report. The board report shows counts only: rooms filled, residents paid up, residents behind and the amount owed.
 
 ### Deposited checks: who gave

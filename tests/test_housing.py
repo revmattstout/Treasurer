@@ -37,8 +37,29 @@ def test_default_layout(conn):
     rooms = housing.rooms(conn)
     assert len(rooms) == 15
     assert sum(1 for r in rooms if r["rent"] == 375) == 3 and sum(1 for r in rooms if r["rent"] == 475) == 12
-    assert [(r["unit"], r["room"]) for r in rooms[:4]] == [("Unit 1", "Room A"), ("Unit 1", "Room B"),
-                                                          ("Unit 1", "Room C"), ("Unit 2", "Room A")]
+    assert [(r["unit"], r["room"]) for r in rooms] == [(f"Unit {u}", f"Room {x}") for u in range(1, 6) for x in "ABC"]
+    assert all(r["rent"] == 375 for r in rooms if r["unit"] == "Unit 1")
+
+
+def test_upgrade_from_first_layout(tmp_path):
+    """A site seeded with the first layout (Units 2-4 with Rooms A-D) is
+    converted, keeping any room that already has a resident."""
+    from treasurer.db import _OLD_DEFAULT_ROOMS, connect, init_db
+    c = connect(str(tmp_path / "old.sqlite3"))
+    init_db(c)
+    c.execute("DELETE FROM rooms")
+    c.execute("DELETE FROM settings WHERE key='rooms_layout_v2'")
+    for i, (u, r, rent) in enumerate(sorted(_OLD_DEFAULT_ROOMS)):
+        c.execute("INSERT INTO rooms(unit, room, rent, sort) VALUES (?,?,?,?)", (u, r, rent, i))
+    d3 = c.execute("SELECT id FROM rooms WHERE unit='Unit 3' AND room='Room D'").fetchone()[0]
+    c.execute("INSERT INTO residents(name, room_id, move_in) VALUES ('Kept Student', ?, '2026-09-01')", (d3,))
+    c.commit()
+    init_db(c)
+    rooms = {(r["unit"], r["room"]) for r in c.execute("SELECT unit, room FROM rooms")}
+    assert ("Unit 5", "Room C") in rooms and ("Unit 2", "Room D") not in rooms and ("Unit 4", "Room D") not in rooms
+    assert ("Unit 3", "Room D") in rooms  # has a resident, so kept
+    init_db(c)  # runs once only
+    assert len(list(c.execute("SELECT 1 FROM rooms WHERE unit='Unit 5'"))) == 3
 
 
 def test_monthly_payer(conn):
@@ -77,11 +98,11 @@ def test_partial_and_parent_and_check_and_cash(conn):
 
 
 def test_move_out_stops_rent_and_roster_by_date(conn):
-    resident(conn, "Morgan Davis", "Unit 4", "Room D", "2026-08-15", move_out="2026-10-31")
-    resident(conn, "Sam Rivera", "Unit 4", "Room D", "2026-11-01")
+    resident(conn, "Morgan Davis", "Unit 4", "Room C", "2026-08-15", move_out="2026-10-31")
+    resident(conn, "Sam Rivera", "Unit 4", "Room C", "2026-11-01")
     assert "Morgan Davis" not in status(conn, "2026-11")
-    assert housing.roster(conn, "2026-10-15")[room(conn, "Unit 4", "Room D")]["name"] == "Morgan Davis"
-    assert housing.roster(conn, "2026-11-15")[room(conn, "Unit 4", "Room D")]["name"] == "Sam Rivera"
+    assert housing.roster(conn, "2026-10-15")[room(conn, "Unit 4", "Room C")]["name"] == "Morgan Davis"
+    assert housing.roster(conn, "2026-11-15")[room(conn, "Unit 4", "Room C")]["name"] == "Sam Rivera"
 
 
 def test_unmatched_payments_and_linking(app, client, conn):
@@ -115,7 +136,7 @@ def test_report_and_board_pdf(app, client, conn):
     import pdfplumber
     from treasurer.board_pdf import build_board_pdf
     resident(conn, "Hannah Behindrent", "Unit 2", "Room B", "2026-10-01")
-    resident(conn, "Paula Paidup", "Unit 2", "Room D", "2026-10-01")
+    resident(conn, "Paula Paidup", "Unit 5", "Room A", "2026-10-01")
     online_rent(conn, "Paula Paidup", "2026-10-01", 475, "pp1")
     page = client.get("/reports/2026-10").data.decode()
     assert "Rent status" in page and "Hannah Behindrent" in page and "1 of 2 residents are paid up" in page

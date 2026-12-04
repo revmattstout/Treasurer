@@ -45,6 +45,10 @@
 </div>
 <p class="small muted">Balance is everything paid so far minus rent due through {{ month|month_name }}: positive is paid ahead, in parentheses is owed. Rent is due for every month a resident lives in a room.</p>
 
+{% if unassigned %}
+<div class="callout"><b>{{ unassigned|length }} rent deposit{{ 's' if unassigned|length != 1 }} at the bank {{ 'aren’t' if unassigned|length != 1 else 'isn’t' }} assigned to a resident yet</b> ({{ unassigned|sum(attribute='remaining')|money }}).
+  <a href="{{ url_for('main.donations', kind='rent') }}">Assign them on Giving &amp; Rent</a></div>
+{% endif %}
 {% if unmatched %}
 <h2>Rent payments not linked to a resident</h2>
 <div class="panel table-scroll">

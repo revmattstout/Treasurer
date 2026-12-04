@@ -14,7 +14,7 @@ from .categorize import apply_rules, rule_pattern_from_description
 from .db import get_db, get_setting, reclassify_rent, set_setting
 from .importers import ImportError_, parse_date, parse_amount
 from .receipts import auto_match, candidates
-from .reports import available_months, build_report, report_csv_text, report_for_ai, shift_month
+from .reports import available_months, build_report, month_bounds, report_csv_text, report_for_ai, shift_month
 
 bp = Blueprint("main", __name__)
 MONTH_RE = re.compile(r"^\d{4}-\d{2}$")
@@ -455,7 +455,39 @@ def donations():
         sql += " AND kind=?"
         params.append(kind)
     rows = conn.execute(sql + " ORDER BY date DESC, id DESC LIMIT 2000", params).fetchall()
-    return render_template("donations.html", rows=rows, months=available_months(conn), month=month, kind=kind)
+    from .housing import rent_deposits
+    lo, hi = month_bounds(month) if MONTH_RE.match(month) else (None, None)
+    deposits = rent_deposits(conn, lo, hi) if kind != "gift" else []
+    residents = conn.execute("SELECT r.id, r.name, rm.unit, rm.room, r.move_out FROM residents r "
+                             "JOIN rooms rm ON rm.id = r.room_id ORDER BY r.move_out IS NOT NULL, r.name").fetchall()
+    return render_template("donations.html", rows=rows, months=available_months(conn), month=month, kind=kind,
+                           deposits=deposits, residents=residents)
+
+
+@bp.route("/rent-deposits/<int:tx_id>/assign", methods=["POST"])
+def assign_rent_deposit(tx_id):
+    from .housing import assign_deposit
+    conn = get_db()
+    try:
+        amt = parse_amount(request.form.get("amount")) if request.form.get("amount") else None
+        res = conn.execute("SELECT name FROM residents WHERE id=?", (request.form.get("resident_id", type=int),)).fetchone()
+        if not res:
+            raise ValueError("Choose a resident.")
+        n = assign_deposit(conn, tx_id, request.form.get("resident_id", type=int), amt)
+        conn.commit()
+        flash(f"{n:,.2f} of that deposit now counts as {res['name']}'s rent.", "success")
+    except ValueError as e:
+        flash(str(e), "error")
+    return redirect(_back() or url_for("main.donations", kind="rent"))
+
+
+@bp.route("/rent-payments/<int:pid>/delete", methods=["POST"])
+def delete_rent_payment(pid):
+    conn = get_db()
+    conn.execute("DELETE FROM rent_payments WHERE id=?", (pid,))
+    conn.commit()
+    flash("Assignment removed.", "success")
+    return redirect(_back() or url_for("main.donations", kind="rent"))
 
 
 @bp.route("/donations/<int:don_id>/kind", methods=["POST"])
@@ -587,8 +619,9 @@ def housing_rent():
                              "ORDER BY r.name").fetchall()
     months = sorted({month, date.today().strftime("%Y-%m")} |
                     {shift_month(date.today().strftime("%Y-%m"), d) for d in range(-11, 4)}, reverse=True)
+    unassigned = [d for d in h.rent_deposits(conn) if d["remaining"] > 0.004]
     return render_template("housing_rent.html", roll=roll, month=month, months=months, residents=residents,
-                           unmatched=h.unmatched_payments(conn))
+                           unmatched=h.unmatched_payments(conn), unassigned=unassigned)
 
 
 # ---------------------------------------------------------------- receipts

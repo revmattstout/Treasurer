@@ -187,3 +187,45 @@ def add_other_name(conn, resident_id, name):
     if name.strip().lower() not in {n.lower() for n in names}:
         names.append(name.strip())
     conn.execute("UPDATE residents SET other_names=? WHERE id=?", (", ".join(names), resident_id))
+
+
+# ---------------------------------------------------------------- rent deposited at the bank
+
+def rent_deposits(conn, start=None, end=None):
+    """Bank deposits categorized Student Housing Rent, with how much of each is
+    already accounted for (photographed rent checks, assignments to residents)."""
+    from .db import RENT_CATEGORY
+    sql = "SELECT * FROM transactions WHERE category=? AND amount > 0"
+    params = [RENT_CATEGORY]
+    if start:
+        sql += " AND date >= ?"
+        params.append(start)
+    if end:
+        sql += " AND date <= ?"
+        params.append(end)
+    out = []
+    for t in conn.execute(sql + " ORDER BY date DESC, id DESC", params).fetchall():
+        checks = conn.execute("SELECT payer, amount FROM checks WHERE transaction_id=? AND kind='rent' "
+                              "AND amount IS NOT NULL", (t["id"],)).fetchall()
+        assigned = conn.execute(
+            "SELECT p.id, p.amount, r.name FROM rent_payments p JOIN residents r ON r.id = p.resident_id "
+            "WHERE p.transaction_id=? ORDER BY p.id", (t["id"],)).fetchall()
+        covered = round(sum(c["amount"] for c in checks) + sum(a["amount"] for a in assigned), 2)
+        out.append({"tx": t, "checks": checks, "assigned": assigned,
+                    "remaining": round(max(t["amount"] - covered, 0.0), 2)})
+    return out
+
+
+def assign_deposit(conn, tx_id, resident_id, amount=None):
+    """Count all or part of a rent deposit as a resident's rent payment."""
+    dep = next((d for d in rent_deposits(conn) if d["tx"]["id"] == tx_id), None)
+    if dep is None:
+        raise ValueError("That deposit isn't categorized as Student Housing Rent.")
+    amount = dep["remaining"] if amount is None else round(abs(amount), 2)
+    if amount <= 0:
+        raise ValueError("This deposit is already fully assigned.")
+    if amount > dep["remaining"] + 0.005:
+        raise ValueError(f"Only {dep['remaining']:,.2f} of this deposit is left to assign.")
+    conn.execute("INSERT INTO rent_payments(resident_id, date, amount, note, transaction_id) VALUES (?,?,?,?,?)",
+                 (resident_id, dep["tx"]["date"], amount, "bank deposit", tx_id))
+    return amount

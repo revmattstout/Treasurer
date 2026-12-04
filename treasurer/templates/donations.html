@@ -10,6 +10,43 @@
   <a class="btn {{ '' if kind == 'gift' else 'secondary' }}" href="{{ url_for('main.donations', month=month, kind='gift') }}">Gifts</a>
   <a class="btn {{ '' if kind == 'rent' else 'secondary' }}" href="{{ url_for('main.donations', month=month, kind='rent') }}">Rent</a>
 </div>
+{% if deposits %}
+<h2 style="margin-top:6px">Rent deposited at the bank</h2>
+<div class="panel table-scroll">
+  <p class="small muted" style="margin-top:0">Bank deposits categorized <b>Student Housing Rent</b> (e.g. a rent check). Assign each to the student who paid, so it counts toward their rent on the Housing page. One deposit can be split between students.</p>
+  <table class="small">
+    <thead><tr><th>Date</th><th>Deposit</th><th class="num">Amount</th><th>Counts for</th><th>Assign</th></tr></thead>
+    <tbody>
+    {% for d in deposits %}
+    <tr>
+      <td style="white-space:nowrap">{{ d.tx.date }}</td>
+      <td>{{ d.tx.description }}{% if d.tx.account %} <span class="chip">{{ d.tx.account }}</span>{% endif %}</td>
+      <td class="num">{{ d.tx.amount|money }}</td>
+      <td>
+        {% for c in d.checks %}<div>{{ c.payer or 'Unknown' }}: {{ c.amount|money }} <span class="muted">(check photo)</span></div>{% endfor %}
+        {% for a in d.assigned %}<div>{{ a.name }}: {{ a.amount|money }}
+          <form method="post" action="{{ url_for('main.delete_rent_payment', pid=a.id) }}" class="inline">{{ csrf() }}<input type="hidden" name="back" value="{{ request.full_path }}"><button class="link small">remove</button></form></div>{% endfor %}
+        {% if not d.checks and not d.assigned %}<span class="chip warn">not assigned</span>{% endif %}
+      </td>
+      <td>
+        {% if d.remaining > 0.004 %}
+        {% if residents %}
+        <form method="post" action="{{ url_for('main.assign_rent_deposit', tx_id=d.tx.id) }}" class="row" style="gap:6px">
+          {{ csrf() }}<input type="hidden" name="back" value="{{ request.full_path }}">
+          <select name="resident_id" aria-label="Student">{% for r in residents %}<option value="{{ r.id }}">{{ r.name }} ({{ r.unit }}, {{ r.room }}){% if r.move_out %} · moved out{% endif %}</option>{% endfor %}</select>
+          <input type="text" name="amount" value="{{ '%.2f'|format(d.remaining) }}" inputmode="decimal" style="width:80px;text-align:right" aria-label="Amount">
+          <button class="secondary">Assign</button>
+        </form>
+        {% else %}<a href="{{ url_for('main.housing') }}">Add residents first</a>{% endif %}
+        {% else %}<span class="chip ok">✓ fully assigned</span>{% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+<h2>Online payments</h2>
+{% endif %}
 {% set ns = namespace(g=0, f=0, n=0, gifts=0, gift_amt=0, rent=0, rent_amt=0) %}
 {% for d in rows %}{% set ns.g = ns.g + d.gross %}{% set ns.f = ns.f + d.fee %}{% set ns.n = ns.n + d.net %}
   {% if d.kind == 'rent' %}{% set ns.rent = ns.rent + 1 %}{% set ns.rent_amt = ns.rent_amt + d.gross %}{% else %}{% set ns.gifts = ns.gifts + 1 %}{% set ns.gift_amt = ns.gift_amt + d.gross %}{% endif %}{% endfor %}

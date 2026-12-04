@@ -167,7 +167,9 @@ CREATE TABLE IF NOT EXISTS rent_payments (
     resident_id INTEGER NOT NULL REFERENCES residents(id) ON DELETE CASCADE,
     date TEXT NOT NULL,
     amount REAL NOT NULL,
-    note TEXT                        -- e.g. "cash", "Venmo"
+    note TEXT,                       -- e.g. "cash", "Venmo", "bank deposit"
+    -- set when this is (part of) a bank deposit categorized Student Housing Rent
+    transaction_id INTEGER REFERENCES transactions(id) ON DELETE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS narratives (
@@ -254,8 +256,12 @@ DEFAULT_RULES = [
 ]
 
 # Starting layout (editable on the Housing page): 3 rooms at $375, 12 at $475
-DEFAULT_ROOMS = ([("Unit 1", f"Room {r}", 375.0, i) for i, r in enumerate("ABC")] +
-                 [(f"Unit {u}", f"Room {r}", 475.0, 10 * u + i) for u in (2, 3, 4) for i, r in enumerate("ABCD")])
+# Five units of three rooms: Unit 1 at $375, Units 2-5 at $475 (editable on the Housing page)
+DEFAULT_ROOMS = [(f"Unit {u}", f"Room {r}", 375.0 if u == 1 else 475.0, 10 * u + i)
+                 for u in (1, 2, 3, 4, 5) for i, r in enumerate("ABC")]
+# The first layout shipped (Units 2-4 with Rooms A-D), replaced on upgrade if untouched
+_OLD_DEFAULT_ROOMS = {("Unit 1", f"Room {r}", 375.0) for r in "ABC"} | \
+    {(f"Unit {u}", f"Room {r}", 475.0) for u in (2, 3, 4) for r in "ABCD"}
 
 DEFAULT_SETTINGS = {
     "org_name": "VSU Wesley Foundation",
@@ -318,7 +324,29 @@ def init_db(conn):
     conn.execute("INSERT OR IGNORE INTO categories(name, kind) VALUES ('Student Housing Rent', 'income')")
     if conn.execute("SELECT COUNT(*) FROM rooms").fetchone()[0] == 0:
         conn.executemany("INSERT INTO rooms(unit, room, rent, sort) VALUES (?,?,?,?)", DEFAULT_ROOMS)
+    _upgrade_room_layout(conn)
+    if "transaction_id" not in {r[1] for r in conn.execute("PRAGMA table_info(rent_payments)")}:
+        conn.execute("ALTER TABLE rent_payments ADD COLUMN transaction_id INTEGER "
+                     "REFERENCES transactions(id) ON DELETE CASCADE")
     conn.commit()
+
+
+def _upgrade_room_layout(conn):
+    """Switch the first default layout (Units 2-4, Rooms A-D) to five units of
+    three rooms. Only runs once, only if the rooms were never edited, and never
+    removes a room that has residents on record."""
+    if get_setting(conn, "rooms_layout_v2"):
+        return
+    set_setting(conn, "rooms_layout_v2", "1")
+    current = {(r["unit"], r["room"], r["rent"]) for r in conn.execute("SELECT unit, room, rent FROM rooms")}
+    if current != _OLD_DEFAULT_ROOMS:
+        return
+    for u in (2, 3, 4):
+        rid = conn.execute("SELECT id FROM rooms WHERE unit=? AND room='Room D'", (f"Unit {u}",)).fetchone()[0]
+        if not conn.execute("SELECT 1 FROM residents WHERE room_id=?", (rid,)).fetchone():
+            conn.execute("DELETE FROM rooms WHERE id=?", (rid,))
+    for i, r in enumerate("ABC"):
+        conn.execute("INSERT INTO rooms(unit, room, rent, sort) VALUES ('Unit 5', ?, 475.0, ?)", (f"Room {r}", 50 + i))
 
 
 RENT_CATEGORY = "Student Housing Rent"

@@ -294,8 +294,12 @@ def build_report(conn, month):
                 "  SELECT COALESCE(c.payer, 'Unknown'), c.amount, t.date, 'check' FROM checks c "
                 "  JOIN transactions t ON t.id = c.transaction_id "
                 "  WHERE c.kind='rent' AND c.amount IS NOT NULL AND t.date BETWEEN ? AND ?"
+                "  UNION ALL "
+                "  SELECT r.name, p.amount, t.date, 'bank deposit' FROM rent_payments p "
+                "  JOIN residents r ON r.id = p.resident_id JOIN transactions t ON t.id = p.transaction_id "
+                "  WHERE t.date BETWEEN ? AND ?"
                 ") GROUP BY name ORDER BY name",
-                (start, end, start, end))],
+                (start, end, start, end, start, end))],
         },
         "checks": check_section(conn, start, end),
         "housing": housing_section(conn, month),
