@@ -4,6 +4,7 @@ import io
 import os
 import re
 import time
+from datetime import date
 
 from flask import (Blueprint, Response, abort, current_app, flash, redirect, render_template,
                    request, send_from_directory, session, url_for)
@@ -13,7 +14,7 @@ from .categorize import apply_rules, rule_pattern_from_description
 from .db import get_db, get_setting, reclassify_rent, set_setting
 from .importers import ImportError_, parse_date, parse_amount
 from .receipts import auto_match, candidates
-from .reports import available_months, build_report, report_csv_text, report_for_ai
+from .reports import available_months, build_report, report_csv_text, report_for_ai, shift_month
 
 bp = Blueprint("main", __name__)
 MONTH_RE = re.compile(r"^\d{4}-\d{2}$")
@@ -101,8 +102,10 @@ def index():
     imports = conn.execute("SELECT * FROM imports ORDER BY id DESC LIMIT 8").fetchall()
     bank_error = get_setting(conn, "simplefin_last_error") if get_setting(conn, "simplefin_access") else None
     from .dedupe import find_pairs
+    from .housing import rent_roll
+    rent_now = rent_roll(conn, date.today().strftime("%Y-%m"))
     return render_template("index.html", months=months, latest=latest, counts=counts, imports=imports,
-                           bank_error=bank_error, duplicate_count=len(find_pairs(conn)))
+                           bank_error=bank_error, duplicate_count=len(find_pairs(conn)), rent_now=rent_now)
 
 
 # ---------------------------------------------------------------- uploads
@@ -475,6 +478,117 @@ def set_donation_kind(don_id):
               f"{'rent' if choice == 'rent' else 'a gift'}.", "success")
     conn.commit()
     return redirect(_back() or url_for("main.donations"))
+
+
+# ---------------------------------------------------------------- housing
+
+def _date_or_none(v):
+    return parse_date(v) if v else None
+
+
+@bp.route("/housing", methods=["GET", "POST"])
+def housing():
+    from . import housing as h
+    conn = get_db()
+    if request.method == "POST":
+        f, action = request.form, request.form.get("action")
+        try:
+            if action == "assign":
+                name = (f.get("name") or "").strip()
+                if not name:
+                    raise ValueError("Enter the student's name.")
+                move_in = _date_or_none(f.get("move_in")) or date.today().isoformat()
+                conn.execute("INSERT INTO residents(name, room_id, move_in, other_names) VALUES (?,?,?,?)",
+                             (name, f.get("room_id", type=int), move_in, (f.get("other_names") or "").strip() or None))
+                flash(f"{name} added, moving in {move_in}.", "success")
+            elif action == "edit_resident":
+                conn.execute("UPDATE residents SET name=?, move_in=?, move_out=?, other_names=? WHERE id=?",
+                             ((f.get("name") or "").strip(), _date_or_none(f.get("move_in")),
+                              _date_or_none(f.get("move_out")), (f.get("other_names") or "").strip() or None,
+                              f.get("id", type=int)))
+                flash("Resident saved.", "success")
+            elif action == "move_out":
+                when = _date_or_none(f.get("move_out")) or date.today().isoformat()
+                conn.execute("UPDATE residents SET move_out=? WHERE id=?", (when, f.get("id", type=int)))
+                flash(f"Moved out as of {when}. Their history and payments are kept.", "success")
+            elif action == "delete_resident":
+                conn.execute("DELETE FROM residents WHERE id=?", (f.get("id", type=int),))
+                flash("Resident removed (entered by mistake).", "success")
+            elif action == "edit_room":
+                conn.execute("UPDATE rooms SET unit=?, room=?, rent=? WHERE id=?",
+                             (f.get("unit").strip(), f.get("room").strip(), abs(parse_amount(f.get("rent")) or 0),
+                              f.get("id", type=int)))
+                flash("Room saved. The new rent applies to every month, including past ones.", "success")
+            elif action == "add_room":
+                srt = conn.execute("SELECT COALESCE(MAX(sort), 0) + 1 FROM rooms").fetchone()[0]
+                conn.execute("INSERT INTO rooms(unit, room, rent, sort) VALUES (?,?,?,?)",
+                             (f.get("unit").strip(), f.get("room").strip(), abs(parse_amount(f.get("rent")) or 0), srt))
+                flash("Room added.", "success")
+            elif action == "delete_room":
+                rid = f.get("id", type=int)
+                if conn.execute("SELECT 1 FROM residents WHERE room_id=?", (rid,)).fetchone():
+                    flash("That room has residents on record, so it can't be deleted.", "error")
+                else:
+                    conn.execute("DELETE FROM rooms WHERE id=?", (rid,))
+                    flash("Room deleted.", "success")
+            conn.commit()
+        except (ValueError, AttributeError) as e:
+            flash(str(e) or "Please check the form.", "error")
+        return redirect(_back() or url_for("main.housing"))
+
+    as_of = request.args.get("as_of") or date.today().isoformat()
+    try:
+        as_of = parse_date(as_of)
+    except ValueError:
+        as_of = date.today().isoformat()
+    month = as_of[:7]
+    roll = {r["resident_id"]: r for r in h.rent_roll(conn, month)["rows"]}
+    units = {}
+    occupants = h.roster(conn, as_of)
+    for rm in h.rooms(conn):
+        units.setdefault(rm["unit"], []).append((rm, occupants.get(rm["id"])))
+    past = conn.execute("SELECT r.*, rm.unit, rm.room FROM residents r JOIN rooms rm ON rm.id = r.room_id "
+                        "WHERE r.move_out IS NOT NULL AND r.move_out < ? ORDER BY r.move_out DESC LIMIT 30",
+                        (as_of,)).fetchall()
+    upcoming = conn.execute("SELECT r.*, rm.unit, rm.room FROM residents r JOIN rooms rm ON rm.id = r.room_id "
+                            "WHERE r.move_in > ? ORDER BY r.move_in", (as_of,)).fetchall()
+    return render_template("housing.html", units=units, roll=roll, as_of=as_of, past=past, upcoming=upcoming,
+                           total_rooms=sum(len(v) for v in units.values()), occupied=len(occupants))
+
+
+@bp.route("/housing/rent", methods=["GET", "POST"])
+def housing_rent():
+    from . import housing as h
+    conn = get_db()
+    month = request.args.get("month") or date.today().strftime("%Y-%m")
+    if not MONTH_RE.match(month):
+        month = date.today().strftime("%Y-%m")
+    if request.method == "POST":
+        f, action = request.form, request.form.get("action")
+        try:
+            if action == "record":
+                amt = abs(parse_amount(f.get("amount")) or 0)
+                if not amt:
+                    raise ValueError("Enter the amount.")
+                conn.execute("INSERT INTO rent_payments(resident_id, date, amount, note) VALUES (?,?,?,?)",
+                             (f.get("resident_id", type=int), _date_or_none(f.get("date")) or date.today().isoformat(),
+                              amt, (f.get("note") or "").strip() or None))
+                flash(f"Recorded a {amt:,.2f} rent payment. If it was deposited in the bank, categorize that "
+                      "deposit as Student Housing Rent so the report's totals include it.", "success")
+            elif action == "assign_name":
+                h.add_other_name(conn, f.get("resident_id", type=int), f.get("name", ""))
+                flash(f"Payments from “{f.get('name')}” now count toward that resident's rent.", "success")
+            conn.commit()
+        except ValueError as e:
+            flash(str(e), "error")
+        return redirect(url_for("main.housing_rent", month=month))
+    roll = h.rent_roll(conn, month)
+    residents = conn.execute("SELECT r.id, r.name, rm.unit, rm.room FROM residents r JOIN rooms rm ON rm.id=r.room_id "
+                             "ORDER BY r.name").fetchall()
+    months = sorted({month, date.today().strftime("%Y-%m")} |
+                    {shift_month(date.today().strftime("%Y-%m"), d) for d in range(-11, 4)}, reverse=True)
+    return render_template("housing_rent.html", roll=roll, month=month, months=months, residents=residents,
+                           unmatched=h.unmatched_payments(conn))
 
 
 # ---------------------------------------------------------------- receipts

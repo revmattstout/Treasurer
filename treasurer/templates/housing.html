@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf with context %}
+{% block title %}Housing{% endblock %}
+{% block content %}
+{% set back = request.full_path %}
+<div class="report-head">
+  <div>
+    <h1 style="margin-bottom:4px">Student house</h1>
+    <div class="small muted">{{ occupied }} of {{ total_rooms }} rooms filled on {{ as_of }}</div>
+  </div>
+  <div class="row no-print">
+    <form method="get" class="row" style="gap:6px">
+      <label class="small muted" for="as_of">Who lived here on</label>
+      <input type="date" id="as_of" name="as_of" value="{{ as_of }}" onchange="this.form.submit()">
+    </form>
+    <a class="btn" href="{{ url_for('main.housing_rent', month=as_of[:7]) }}">Rent status</a>
+    <button class="secondary" onclick="window.print()">Print</button>
+  </div>
+</div>
+
+{% for unit, rooms in units.items() %}
+<div class="panel" style="margin-top:14px">
+  <h2 style="margin:0 0 8px">{{ unit }}</h2>
+  <table>
+    <tbody>
+    {% for rm, res in rooms %}
+    {% set led = roll.get(res.id) if res else None %}
+    <tr>
+      <td style="width:90px"><b>{{ rm.room }}:</b></td>
+      <td>{% if res %}{{ res.name }}
+            <div class="small muted">since {{ res.move_in }}{% if res.move_out %} · moving out {{ res.move_out }}{% endif %}{% if res.other_names %} · also paid by {{ res.other_names }}{% endif %}</div>
+          {% else %}<span class="muted">Vacant</span>{% endif %}</td>
+      <td class="num" style="width:90px">{{ '%d'|format(rm.rent) if rm.rent == rm.rent|int else '%.2f'|format(rm.rent) }}/mo</td>
+      <td style="width:170px">
+        {% if led %}
+          {% if led.status == 'paid' %}<span class="chip ok">✓ paid{% if led.paid_through and led.paid_through > as_of[:7] %} through {{ led.paid_through|month_name }}{% endif %}</span>
+          {% elif led.status == 'partial' %}<span class="chip warn">partly paid ({{ led.partial_amount|money }})</span>
+          {% else %}<span class="chip warn">not paid</span>{% endif %}
+        {% endif %}
+      </td>
+      <td class="no-print" style="width:90px">
+        <details>
+          <summary class="small">{{ 'Edit' if res else 'Add student' }}</summary>
+          <div style="margin-top:6px;min-width:260px">
+          {% if res %}
+            <form method="post" class="field">{{ csrf() }}<input type="hidden" name="back" value="{{ back }}">
+              <input type="hidden" name="action" value="edit_resident"><input type="hidden" name="id" value="{{ res.id }}">
+              <label>Name</label><input type="text" name="name" value="{{ res.name }}" required>
+              <label>Move-in date</label><input type="date" name="move_in" value="{{ res.move_in }}" required>
+              <label>Move-out date (last day)</label><input type="date" name="move_out" value="{{ res.move_out or '' }}">
+              <label>Rent also paid by (names, comma-separated)</label><input type="text" name="other_names" value="{{ res.other_names or '' }}" placeholder="e.g. a parent">
+              <button class="secondary">Save</button>
+            </form>
+            <form method="post" class="row">{{ csrf() }}<input type="hidden" name="back" value="{{ back }}">
+              <input type="hidden" name="action" value="move_out"><input type="hidden" name="id" value="{{ res.id }}">
+              <input type="date" name="move_out" value="{{ as_of }}" aria-label="Move-out date"><button class="secondary">Move out</button>
+            </form>
+            <form method="post" onsubmit="return confirm('Remove {{ res.name }} completely? Use Move out instead if they lived here.')">{{ csrf() }}<input type="hidden" name="back" value="{{ back }}">
+              <input type="hidden" name="action" value="delete_resident"><input type="hidden" name="id" value="{{ res.id }}">
+              <button class="link small" style="color:var(--bad)">remove (entered by mistake)</button>
+            </form>
+          {% else %}
+            <form method="post" class="field">{{ csrf() }}<input type="hidden" name="back" value="{{ back }}">
+              <input type="hidden" name="action" value="assign"><input type="hidden" name="room_id" value="{{ rm.id }}">
+              <label>Student's name (as it appears in Planning Center)</label><input type="text" name="name" required>
+              <label>Move-in date</label><input type="date" name="move_in" value="{{ as_of }}" required>
+              <label>Rent also paid by (optional)</label><input type="text" name="other_names" placeholder="e.g. a parent's name">
+              <button>Add to {{ unit }}, {{ rm.room }}</button>
+            </form>
+          {% endif %}
+          </div>
+        </details>
+      </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endfor %}
+
+{% if upcoming %}
+<h2>Moving in later</h2>
+<div class="panel"><ul class="small" style="margin:0">{% for r in upcoming %}<li>{{ r.name }}: {{ r.unit }}, {{ r.room }}, from {{ r.move_in }}</li>{% endfor %}</ul></div>
+{% endif %}
+{% if past %}
+<details class="panel no-print"><summary>Past residents</summary>
+  <ul class="small">{% for r in past %}<li>{{ r.name }}: {{ r.unit }}, {{ r.room }}, {{ r.move_in }} to {{ r.move_out }}</li>{% endfor %}</ul>
+</details>
+{% endif %}
+
+<details class="panel no-print">
+  <summary>Rooms and rents</summary>
+  <p class="small muted">Rename units or rooms, change a room's monthly rent, or add a room.</p>
+  <table class="small">
+    {% for unit, rooms in units.items() %}{% for rm, res in rooms %}
+    <tr>
+      <td><input form="room-{{ rm.id }}" type="text" name="unit" value="{{ rm.unit }}" style="width:90px" aria-label="Unit"></td>
+      <td><input form="room-{{ rm.id }}" type="text" name="room" value="{{ rm.room }}" style="width:90px" aria-label="Room"></td>
+      <td><input form="room-{{ rm.id }}" type="text" name="rent" value="{{ '%.2f'|format(rm.rent) }}" inputmode="decimal" style="width:80px" aria-label="Monthly rent"></td>
+      <td><form id="room-{{ rm.id }}" method="post" class="inline">{{ csrf() }}<input type="hidden" name="back" value="{{ back }}"><input type="hidden" name="id" value="{{ rm.id }}">
+        <button class="secondary" name="action" value="edit_room">Save</button>
+        <button class="link small" name="action" value="delete_room" style="color:var(--bad)" onclick="return confirm('Delete this room?')">delete</button></form></td>
+    </tr>
+    {% endfor %}{% endfor %}
+    <tr>
+      <td><input form="room-new" type="text" name="unit" placeholder="Unit 5" style="width:90px" required aria-label="New unit"></td>
+      <td><input form="room-new" type="text" name="room" placeholder="Room A" style="width:90px" required aria-label="New room"></td>
+      <td><input form="room-new" type="text" name="rent" placeholder="475.00" inputmode="decimal" style="width:80px" required aria-label="New rent"></td>
+      <td><form id="room-new" method="post" class="inline">{{ csrf() }}<input type="hidden" name="back" value="{{ back }}"><button name="action" value="add_room">Add room</button></form></td>
+    </tr>
+  </table>
+</details>
+{% endblock %}

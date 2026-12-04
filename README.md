@@ -30,6 +30,25 @@ Residents of the student house pay rent through Planning Center, in the same exp
 - **A resident picked the wrong fund** (e.g. paid rent to "General Fund"): on **Giving & Rent**, change that payment's **Counts as** to **Rent**, or the reverse. The payment moves between giving and rent in every report. Your choice is kept if the file is imported again or the rent fund names change. **undo** goes back to sorting by fund.
 - **Other fund names:** if rent shows up under another fund name (e.g. "Housing Deposit"), add it under **Settings → Student housing rent**.
 
+### Student house: rooms and rent status
+
+**Housing → Rooms** lists who is in each room, by unit, with each room's monthly rent. It starts with Unit 1, Rooms A–C at $375 and Units 2–4, Rooms A–D at $475; change the layout under **Rooms and rents**.
+
+- **Adding a student:** use **Add student** on a vacant room. Enter their name as it appears in Planning Center and their move-in date.
+- **Moving out:** use **Edit → Move out** when they leave. Their history is kept.
+- **Other payers:** if a parent pays, add the parent's name under "Rent also paid by".
+- **Past dates:** pick any date in "Who lived here on" to see who lived there then.
+
+**Housing → Rent status** shows, for any month, each resident's status (paid, partly paid or not paid), how far they're paid through, and their balance.
+
+- **Running balance:** rent is due for every month a resident lives in a room. Every payment counts toward it in order, so a lump sum at the start of the semester shows them as paid for as many months as it covers.
+- **What counts as a payment:**
+  - Planning Center payments counted as rent.
+  - Photographed rent checks.
+  - Payments you record by hand (cash, Venmo).
+  These are matched by name. Payments from a name that matches no resident are listed so you can link them once.
+- **Where it shows up:** residents behind on rent appear on the dashboard and in the treasurer's report. The board report shows counts only: rooms filled, residents paid up, residents behind and the amount owed.
+
 ### Deposited checks: who gave
 
 The bank statement only says "MOBILE DEPOSIT $350". Email a photo of the checks you're depositing with **deposit** or **checks** in the subject, or upload it under **Upload → Checks you deposited**.

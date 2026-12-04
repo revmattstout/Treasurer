@@ -298,6 +298,7 @@ def build_report(conn, month):
                 (start, end, start, end))],
         },
         "checks": check_section(conn, start, end),
+        "housing": housing_section(conn, month),
         "other_income": lines("other_income"),
         "expenses": lines("expenses"),
         "bank": bank_summary(conn, start, end),
@@ -323,6 +324,8 @@ def report_for_ai(report):
     r["receipts"]["missing_count"] = len(report["receipts"]["missing"])
     r.pop("top_payees", None)
     r["rent"] = {k: v for k, v in report["rent"].items() if k != "by_payer"}  # no resident names
+    hs = report["housing"]
+    r["housing"] = {k: hs[k] for k in ("expected", "occupied", "rooms", "paid_count", "behind_count", "owed")}
     c = report["checks"]
     r["checks"] = {k: c[k] for k in ("gift_total", "gift_count", "donor_count", "rent_total", "unmatched_count")}
     r["uncategorized_count"] = len(report["uncategorized"])
@@ -399,4 +402,16 @@ def check_section(conn, start, end):
         "by_donor": sorted(({**d, "amount": round(d["amount"], 2)} for d in by_donor.values()),
                            key=lambda d: (-d["amount"], d["name"])),
         "rent_total": round(sum(r["amount"] for r in rows if r["kind"] == "rent" and r["amount"]), 2),
+    }
+
+
+def housing_section(conn, month):
+    """Rent status for the month (counting payments received to date)."""
+    from .housing import rent_roll
+    roll = rent_roll(conn, month)
+    return {
+        "expected": roll["expected"], "occupied": roll["occupied"], "rooms": roll["rooms"],
+        "paid_count": roll["paid_count"], "behind_count": len(roll["behind"]), "owed": roll["owed"],
+        "behind": [{"name": b["name"], "unit": b["unit"], "room": b["room"], "status": b["status"],
+                    "owed": round(-b["balance"], 2)} for b in roll["behind"]],
     }

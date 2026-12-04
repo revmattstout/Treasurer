@@ -140,6 +140,19 @@
   <p class="small muted" style="margin-bottom:0">Online payments whose fund is “{{ rent_funds }}” count as rent, not gifts (change this in Settings). Rent checks count when you send a photo of them (or categorize the deposit as <b>Student Housing Rent</b>).</p>
 </div>
 
+{% set hs = r.housing %}
+{% if hs.occupied %}
+<div class="panel" style="margin-top:-6px">
+  <h3 style="margin-top:0">Rent status</h3>
+  <p style="margin:0 0 6px">{{ hs.paid_count }} of {{ hs.occupied }} residents are paid up for {{ r.month|month_name }} ({{ hs.occupied }} of {{ hs.rooms }} rooms filled; {{ hs.expected|money }} expected).
+  {% if hs.behind %}<b class="neg">{{ hs.behind_count }} behind, {{ hs.owed|money }} owed.</b>{% endif %}
+  <a class="no-print" href="{{ url_for('main.housing_rent', month=r.month) }}">Rent status</a></p>
+  {% if hs.behind %}
+  <table class="small"><tbody>{% for b in hs.behind %}<tr><td>{{ b.name }}</td><td>{{ b.unit }}, {{ b.room }}</td><td>{{ 'partly paid' if b.status == 'partial' else 'not paid' }}</td><td class="num neg">{{ b.owed|money }} owed</td></tr>{% endfor %}</tbody></table>
+  {% endif %}
+</div>
+{% endif %}
+
 <h2 id="checks">Gifts by check</h2>
 <div class="panel">
   {% set ck = r.checks %}

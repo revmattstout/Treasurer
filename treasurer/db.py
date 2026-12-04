@@ -142,6 +142,34 @@ CREATE TABLE IF NOT EXISTS simplefin_accounts (
     last_synced TEXT
 );
 
+-- Student house: rooms, who lives in them (with dates, so the roster for
+-- any day can be shown), and rent paid outside Planning Center/checks.
+CREATE TABLE IF NOT EXISTS rooms (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    unit TEXT NOT NULL,              -- e.g. "Unit 1"
+    room TEXT NOT NULL,              -- e.g. "Room A"
+    rent REAL NOT NULL,              -- monthly rent
+    sort INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS residents (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    room_id INTEGER NOT NULL REFERENCES rooms(id),
+    move_in TEXT NOT NULL,
+    move_out TEXT,                   -- last night in the room; NULL = still there
+    other_names TEXT,                -- other names their rent is paid under (a parent), comma-separated
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS rent_payments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    resident_id INTEGER NOT NULL REFERENCES residents(id) ON DELETE CASCADE,
+    date TEXT NOT NULL,
+    amount REAL NOT NULL,
+    note TEXT                        -- e.g. "cash", "Venmo"
+);
+
 CREATE TABLE IF NOT EXISTS narratives (
     month TEXT PRIMARY KEY,
     text TEXT NOT NULL,
@@ -225,6 +253,10 @@ DEFAULT_RULES = [
     ("MOBILE DEPOSIT", "Donations - Cash & Check"), ("DEPOSIT", "Donations - Cash & Check"),
 ]
 
+# Starting layout (editable on the Housing page): 3 rooms at $375, 12 at $475
+DEFAULT_ROOMS = ([("Unit 1", f"Room {r}", 375.0, i) for i, r in enumerate("ABC")] +
+                 [(f"Unit {u}", f"Room {r}", 475.0, 10 * u + i) for u in (2, 3, 4) for i, r in enumerate("ABCD")])
+
 DEFAULT_SETTINGS = {
     "org_name": "VSU Wesley Foundation",
     "fiscal_year_start_month": "1",
@@ -284,6 +316,8 @@ def init_db(conn):
         conn.execute("ALTER TABLE donations ADD COLUMN kind TEXT NOT NULL DEFAULT 'gift'")
         reclassify_rent(conn)
     conn.execute("INSERT OR IGNORE INTO categories(name, kind) VALUES ('Student Housing Rent', 'income')")
+    if conn.execute("SELECT COUNT(*) FROM rooms").fetchone()[0] == 0:
+        conn.executemany("INSERT INTO rooms(unit, room, rent, sort) VALUES (?,?,?,?)", DEFAULT_ROOMS)
     conn.commit()
 
 

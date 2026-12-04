@@ -3,6 +3,7 @@
 {% block content %}
 <h1>Dashboard</h1>
 {% if duplicate_count %}<div class="callout"><b>{{ duplicate_count }} transaction{{ 's' if duplicate_count != 1 }} appear{{ 's' if duplicate_count == 1 }} twice</b> (on an uploaded statement and from the bank connection), so totals are overstated. <a href="{{ url_for('main.duplicates') }}">Review and remove duplicates</a></div>{% endif %}
+{% if rent_now.behind %}<div class="callout"><b>{{ rent_now.behind|length }} resident{{ 's' if rent_now.behind|length != 1 }} behind on rent</b> for {{ rent_now.month|month_name }} ({{ rent_now.owed|money }} owed). <a href="{{ url_for('main.housing_rent', month=rent_now.month) }}">See rent status</a></div>{% endif %}
 {% if bank_error %}<div class="callout"><b>Bank connection needs attention:</b> {{ bank_error }} <a href="{{ url_for('main.bank') }}">Open bank connection</a></div>{% endif %}
 
 {% if not months %}

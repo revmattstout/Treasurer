@@ -234,9 +234,16 @@ def _build(conn, month, org, logo_path, scale, narrative_chars, combine_funds, p
               ("Check gifts", f"{plural(ck['gift_count'], 'check')} from {plural(ck['donor_count'], 'donor')}"),
               ("Online payment fees", money(-g["fees"])),
               ("Platform payouts deposited", money(g["payouts_deposited"]))]
+    hs = rep["housing"]
     housing = [("Rent collected this month", money(rent["total"])), ("Prior month", money(rent["prior"])),
-               ("Fiscal year to date", money(rent["ytd"])),
-               ("Residents who paid", str(len(rent["by_payer"])))]
+               ("Fiscal year to date", money(rent["ytd"]))]
+    if hs["occupied"]:
+        housing += [("Rooms filled", f"{hs['occupied']} of {hs['rooms']}"),
+                    ("Rent expected this month", money(hs["expected"])),
+                    ("Residents paid up", f"{hs['paid_count']} of {hs['occupied']}"),
+                    ("Residents behind · owed", f"{hs['behind_count']} · {money(hs['owed'])}")]
+    else:
+        housing.append(("Residents who paid", str(len(rent["by_payer"]))))
     controls = [("Withdrawals with a receipt", f"{rc['receipted_count']} of {rc['expense_count']}"),
                 (f"Missing receipts ({money(rc['threshold'])} or more)",
                  f"{len(rc['missing'])} · {money(rc['missing_total'])}"),
