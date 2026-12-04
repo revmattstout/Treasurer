@@ -214,6 +214,25 @@ Optional settings:
 - `TREASURER_APP_URL` (e.g. `http://192.168.1.20:5000`) adds a link back to the app in the email.
 - `TREASURER_TIMEZONE` changes the time zone (default `America/New_York`).
 
+## Year-end report
+
+**Reports → Year-end report** covers one fiscal year (Settings → fiscal year start; calendar year by default).
+
+- **The PDF**, for the annual records:
+  - totals for the year;
+  - bank balances at the start and end of the year;
+  - every income and expense category compared with the prior year and the budget (budget to date while the year is in progress);
+  - a month-by-month table;
+  - giving, student housing, cash and receipt summaries.
+
+  Categories only, with no individual names.
+- **The detail spreadsheet (CSV):**
+  - every transaction of the year with its category;
+  - every online gift and rent payment;
+  - every deposited check with who wrote it.
+
+The twelve months always add up to the year's totals, because the report uses the same calculations as the monthly reports.
+
 ### Settings page
 
 - Organization name and fiscal-year start month (e.g. July for an academic year)

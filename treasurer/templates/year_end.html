@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Year-end report{% endblock %}
+{% block content %}
+{% set s = d.summary %}
+<div class="report-head">
+  <div class="report-title">
+    <img class="report-logo" src="{{ url_for('static', filename='logo.png') }}" alt="{{ org_name }} logo">
+    <div>
+      <div class="muted">{{ org_name }}</div>
+      <h1 style="margin:0">Year-end report: {{ d.label }}</h1>
+      <div class="small muted">{{ d.period.start }} to {{ d.period.end }} · fiscal year set in Settings
+        {% if not d.complete %}· <b>year in progress{% if d.through %}: figures through {{ d.through|month_name }}{% endif %}</b>{% endif %}</div>
+    </div>
+  </div>
+  <div class="row no-print">
+    <form method="get"><select name="year" onchange="this.form.submit()" aria-label="Fiscal year">
+      {% for f, label in years %}<option value="{{ f }}" {{ 'selected' if f == first }}>{{ label }}</option>{% endfor %}</select></form>
+    <a class="btn" href="{{ url_for('main.year_end_file', first=first, fmt='pdf') }}" target="_blank">Year-end report (PDF)</a>
+    <a class="btn secondary" href="{{ url_for('main.year_end_file', first=first, fmt='csv') }}">Detail spreadsheet (CSV)</a>
+  </div>
+</div>
+
+<div class="stats" style="margin-top:16px">
+  <div class="stat"><div class="label">Income for the year</div><div class="value">{{ s.income|money }}</div><div class="sub">prior year {{ s.prior_income|money }}</div></div>
+  <div class="stat"><div class="label">Expenses for the year</div><div class="value">{{ s.expense|money }}</div><div class="sub">prior year {{ s.prior_expense|money }}</div></div>
+  <div class="stat"><div class="label">Net income (loss)</div><div class="value {{ 'pos' if s.net >= 0 else 'neg' }}">{{ s.net|money }}</div><div class="sub">prior year {{ s.prior_net|money }}</div></div>
+  <div class="stat"><div class="label">Bank balance</div><div class="value">{{ d.bank.ending_balance|money }}</div><div class="sub">start of year {{ d.bank.beginning_balance|money }}</div></div>
+</div>
+
+<div class="panel">
+  <p style="margin-top:0"><b>The PDF</b> is for the annual records and to share: every income and expense category for the year compared with the prior year and the annual budget, a month-by-month table, and giving, student housing, cash and receipt summaries. It lists categories only, with no individual donors, residents or purchases.</p>
+  <p style="margin-bottom:0"><b>The spreadsheet</b> is the detail behind it, for the treasurer's files: every transaction of the year with its category, every online gift and rent payment, and every deposited check with who wrote it.</p>
+</div>
+
+<div class="panel table-scroll">
+<table>
+  <thead><tr><th></th><th class="num">This year</th><th class="num">Prior year</th></tr></thead>
+  <tbody>
+    <tr class="sub"><td colspan="3">Income</td></tr>
+    {% for l in d.income if l.amount or l.prior %}<tr><td>{{ l.name }}</td><td class="num">{{ l.amount|money }}</td><td class="num">{{ l.prior|money }}</td></tr>{% endfor %}
+    <tr class="total"><td>Total income</td><td class="num">{{ s.income|money }}</td><td class="num">{{ s.prior_income|money }}</td></tr>
+    <tr class="sub"><td colspan="3">Expenses</td></tr>
+    {% for l in d.expenses if l.amount or l.prior %}<tr><td>{{ l.name }}</td><td class="num">{{ l.amount|money }}</td><td class="num">{{ l.prior|money }}</td></tr>{% endfor %}
+    <tr class="total"><td>Total expenses</td><td class="num">{{ s.expense|money }}</td><td class="num">{{ s.prior_expense|money }}</td></tr>
+    <tr class="total"><td>Net income (loss)</td><td class="num {{ 'neg' if s.net < 0 }}">{{ s.net|money }}</td><td class="num">{{ s.prior_net|money }}</td></tr>
+  </tbody>
+</table>
+<p class="small muted">Categories with no activity in either year are hidden here; the PDF lists every category.</p>
+</div>
+{% endblock %}

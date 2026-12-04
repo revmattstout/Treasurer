@@ -784,6 +784,37 @@ def report_email(month):
     return redirect(url_for("main.report", month=month))
 
 
+@bp.route("/reports/year")
+def year_end():
+    from .year_end import fiscal_years, year_data
+    conn = get_db()
+    years = fiscal_years(conn)
+    if not years:
+        flash("Upload a bank statement or giving records first.", "error")
+        return redirect(url_for("main.upload"))
+    first = request.args.get("year") or years[0][0]
+    if not MONTH_RE.match(first):
+        abort(404)
+    return render_template("year_end.html", years=years, first=first, d=year_data(conn, first))
+
+
+@bp.route("/reports/year/<first>.<fmt>")
+def year_end_file(first, fmt):
+    from .year_end import year_csv, year_label, year_pdf
+    conn = get_db()
+    _check_month(first)
+    name = f"Wesley Year-End Report {year_label(first)}"
+    if fmt == "pdf":
+        logo = os.path.join(current_app.static_folder, "logo.png")
+        disp = "attachment" if request.args.get("download") else "inline"
+        return Response(year_pdf(conn, first, logo if os.path.exists(logo) else None), mimetype="application/pdf",
+                        headers={"Content-Disposition": f'{disp}; filename="{name}.pdf"'})
+    if fmt == "csv":
+        return Response(year_csv(conn, first), mimetype="text/csv",
+                        headers={"Content-Disposition": f'attachment; filename="{name}.csv"'})
+    abort(404)
+
+
 @bp.route("/reports/<month>/board.pdf")
 def report_board_pdf(month):
     from .board_pdf import build_board_pdf
