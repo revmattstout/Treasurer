@@ -202,28 +202,20 @@ def default_label(conn, acct):
 
 def _first_start(conn, label, chosen=None):
     """Where the first sync for an account starts: the chosen date, else the day
-    after the latest uploaded statement for that account, else FIRST_SYNC_DAYS ago."""
+    after the latest uploaded statement for that account (including statements
+    uploaded without an account name), else FIRST_SYNC_DAYS ago."""
+    from .dedupe import _compatible
     if chosen:
         return date.fromisoformat(chosen)
-    last = conn.execute("SELECT MAX(date) FROM transactions WHERE account=? AND fingerprint NOT LIKE 'sfin:%'",
-                        (label,)).fetchone()[0]
+    bank_name = conn.execute("SELECT name FROM simplefin_accounts WHERE label=?", (label,)).fetchone()
+    last = None
+    for r in conn.execute("SELECT account, MAX(date) d FROM transactions WHERE fingerprint NOT LIKE 'sfin:%' "
+                          "GROUP BY account"):
+        if _compatible(r["account"], label, bank_name[0] if bank_name else None):
+            last = max(last or r["d"], r["d"])
     if last:
         return date.fromisoformat(last) + timedelta(days=1)
     return date.today() - timedelta(days=FIRST_SYNC_DAYS)
-
-
-def _is_uploaded_duplicate(conn, label, d, amount):
-    """In the date range of an uploaded statement, an identical transaction is
-    probably the same one: skip it rather than count it twice."""
-    last_uploaded = conn.execute(
-        "SELECT MAX(date) FROM transactions WHERE account=? AND fingerprint NOT LIKE 'sfin:%'", (label,)).fetchone()[0]
-    if not last_uploaded or d > last_uploaded:
-        return False
-    lo = (date.fromisoformat(d) - timedelta(days=3)).isoformat()
-    hi = (date.fromisoformat(d) + timedelta(days=3)).isoformat()
-    return conn.execute(
-        "SELECT 1 FROM transactions WHERE account=? AND fingerprint NOT LIKE 'sfin:%' AND ROUND(amount,2)=? "
-        "AND date BETWEEN ? AND ? LIMIT 1", (label, round(amount, 2), lo, hi)).fetchone() is not None
 
 
 def _recompute_balances(conn, label, current_balance, balance_date):
@@ -288,8 +280,7 @@ def sync(conn, secret, now=None):
                 fp = "sfin:" + hashlib.sha256(f"{a['id']}|{t['id']}".encode()).hexdigest()[:32]
                 if conn.execute("SELECT 1 FROM transactions WHERE fingerprint=?", (fp,)).fetchone():
                     continue
-                if _is_uploaded_duplicate(conn, label, d, amt):
-                    continue
+                # (a copy already on an uploaded statement is merged after saving: see dedupe)
                 records.append({"date": d, "amount": amt, "description": desc, "balance": None,
                                 "account": label, "fingerprint": fp})
         chunk_start = chunk_end
@@ -314,6 +305,8 @@ def sync(conn, secret, now=None):
         msg += f", {result['matched']} receipts matched"
     if result.get("checks_matched"):
         msg += f", {result['checks_matched']} checks matched"
+    if result.get("duplicates"):
+        msg += f", {result['duplicates']} already on an uploaded statement (merged)"
     return {**result, "accounts": len(seen_accounts), "errors": errors, "message": msg + "."}
 
 

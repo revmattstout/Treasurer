@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf with context %}
+{% block title %}Duplicates{% endblock %}
+{% block content %}
+<h1>Duplicate transactions</h1>
+<p class="muted">Transactions that came in twice: once on an uploaded statement and once from the bank connection. They have the same amount on the same account within a few days, in the period both cover. For each one, the bank-connection copy is kept. Its category, notes, matched receipt and matched checks are taken from the statement copy where you set them, so nothing you did is lost.</p>
+
+{% if pairs %}
+<form method="post">
+  {{ csrf() }}
+  <div class="row" style="margin-bottom:10px">
+    <button>Remove selected duplicates</button>
+    <label class="small"><input type="checkbox" checked onclick="document.querySelectorAll('input[name=pair]').forEach(c => c.checked = this.checked)"> Select all ({{ pairs|length }})</label>
+  </div>
+  <div class="panel table-scroll">
+  <table>
+    <thead><tr><th></th><th>Account</th><th class="num">Amount</th><th>From the bank connection (kept)</th><th>From the uploaded statement (removed)</th></tr></thead>
+    <tbody>
+    {% for s, u in pairs %}
+    <tr>
+      <td><input type="checkbox" name="pair" value="{{ s.id }}-{{ u.id }}" checked aria-label="Remove duplicate {{ u.description }}"></td>
+      <td>{{ s.account or '—' }}{% if u.account and u.account != s.account %}<div class="small muted">statement: {{ u.account }}</div>{% endif %}</td>
+      <td class="num {{ 'pos' if s.amount > 0 }}">{{ s.amount|money }}</td>
+      <td>{{ s.date }} · {{ s.description }}<div class="small muted">{{ s.category or 'Uncategorized' }}</div></td>
+      <td>{{ u.date }} · {{ u.description }}<div class="small muted">{{ u.category or 'Uncategorized' }}{% if u.notes %} · {{ u.notes }}{% endif %}</div></td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <p class="small muted">Uncheck any pair that is really two separate transactions.</p>
+</form>
+{% else %}
+<div class="panel">✓ No duplicates found between uploaded statements and the bank connection.</div>
+{% endif %}
+{% endblock %}

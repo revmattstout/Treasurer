@@ -100,8 +100,9 @@ def index():
     }
     imports = conn.execute("SELECT * FROM imports ORDER BY id DESC LIMIT 8").fetchall()
     bank_error = get_setting(conn, "simplefin_last_error") if get_setting(conn, "simplefin_access") else None
+    from .dedupe import find_pairs
     return render_template("index.html", months=months, latest=latest, counts=counts, imports=imports,
-                           bank_error=bank_error)
+                           bank_error=bank_error, duplicate_count=len(find_pairs(conn)))
 
 
 # ---------------------------------------------------------------- uploads
@@ -623,6 +624,23 @@ def report_csv(month):
     return Response(report_csv_text(conn, month), mimetype="text/csv",
                     headers={"Content-Disposition": f"attachment; filename=wesley-report-{month}.csv"})
 
+
+
+# ---------------------------------------------------------------- duplicates
+
+@bp.route("/duplicates", methods=["GET", "POST"])
+def duplicates():
+    from .dedupe import find_pairs, merge_pairs
+    conn = get_db()
+    pairs = find_pairs(conn)
+    if request.method == "POST":
+        chosen = set(request.form.getlist("pair"))
+        selected = [(s_, u) for s_, u in pairs if f"{s_['id']}-{u['id']}" in chosen]
+        n = merge_pairs(conn, selected)
+        flash(f"Removed {n} duplicate transaction{'s' if n != 1 else ''}. Categories, notes, receipts and checks "
+              "from the removed copies were kept on the remaining ones.", "success")
+        return redirect(url_for("main.duplicates"))
+    return render_template("duplicates.html", pairs=pairs)
 
 
 # ---------------------------------------------------------------- bank connection (SimpleFIN)

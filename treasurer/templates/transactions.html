@@ -12,6 +12,7 @@
   <form method="get" class="inline"><input type="hidden" name="month" value="{{ month }}"><input type="hidden" name="filter" value="{{ flt }}">
     <input type="search" name="q" value="{{ q }}" placeholder="Search descriptions"></form>
   <span style="flex:1"></span>
+  <a class="btn secondary" href="{{ url_for('main.duplicates') }}">Find duplicates</a>
   <form method="post" action="{{ url_for('main.run_rules') }}" class="inline">{{ csrf() }}<input type="hidden" name="back" value="{{ back }}"><button class="secondary">Re-apply rules</button></form>
   {% if ai_enabled %}
   <form method="post" action="{{ url_for('main.suggest') }}" class="inline">{{ csrf() }}<input type="hidden" name="back" value="{{ back }}"><button>Suggest categories with Claude</button></form>

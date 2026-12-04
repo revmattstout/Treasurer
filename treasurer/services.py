@@ -38,17 +38,25 @@ def store_bank_records(conn, records, filename, note=None):
     categorize them and match receipts and check photos."""
     import_id = _record_import(conn, "bank", filename, note)
     added = 0
+    new_ids = set()
     for r in records:
         cur = conn.execute(
             "INSERT OR IGNORE INTO transactions(date, amount, description, balance, account, import_id, fingerprint) "
             "VALUES (?,?,?,?,?,?,?)",
             (r["date"], r["amount"], r["description"], r["balance"], r["account"], import_id, r["fingerprint"]))
         added += cur.rowcount
+        if cur.rowcount:
+            new_ids.add(cur.lastrowid)
+    # A statement row and a bank-connection row for the same transaction:
+    # keep one (whichever arrived first, the other is merged into it)
+    from .dedupe import find_pairs, merge_pairs
+    dupes = merge_pairs(conn, find_pairs(conn, only_ids=new_ids)) if new_ids else 0
+    added -= dupes
     conn.execute("UPDATE imports SET rows_added=?, rows_skipped=? WHERE id=?",
                  (added, len(records) - added, import_id))
     conn.commit()
     from .checks import match_all as match_checks
-    return {"added": added, "skipped": len(records) - added,
+    return {"added": added, "skipped": len(records) - added, "duplicates": dupes,
             "categorized": apply_rules(conn), "matched": auto_match_all(conn),
             "checks_matched": match_checks(conn)}
 
