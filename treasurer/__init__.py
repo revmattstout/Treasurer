@@ -74,9 +74,20 @@ def create_app(test_config=None):
     def healthz():
         return "ok"
 
+    # iPhones also look for these at the site root when adding to the home
+    # screen, without the sign-in cookie, so they're served without login.
+    @app.route("/apple-touch-icon.png")
+    @app.route("/apple-touch-icon-precomposed.png")
+    def apple_touch_icon():
+        return app.send_static_file("apple-touch-icon.png")
+
+    @app.route("/favicon.ico")
+    def favicon():
+        return app.send_static_file("favicon.png")
+
     @app.before_request
     def require_login():
-        if request.endpoint == "healthz":
+        if request.endpoint in ("healthz", "apple_touch_icon", "favicon"):
             return None
         if not app.config.get("APP_PASSWORD"):
             if app.config.get("HOSTED"):
