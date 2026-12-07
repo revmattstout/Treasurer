@@ -212,3 +212,54 @@ def merge_pairs(conn, pairs):
     n = sum(1 for s, u in pairs if merge(conn, s["id"], u["id"]))
     conn.commit()
     return n
+
+
+
+# ---------------------------------------------------------------- online gifts / rent payments
+
+def giving_duplicates(conn):
+    """Online payments imported twice (e.g. the same export uploaded once with a
+    platform picked and once without). Same date, name and gross amount, from
+    different uploads. Returns [{"keep": row, "remove": [rows]}].
+
+    Within a group, the count kept is the most any single upload had (so two
+    genuine identical payments on one day stay two). The copy kept is the one
+    whose Gift/Rent was set by hand, else the most recently imported (newest fees)."""
+    groups = {}
+    for r in conn.execute("SELECT * FROM donations ORDER BY id"):
+        groups.setdefault((r["date"], (r["donor"] or "").strip().lower(), round(r["gross"], 2)), []).append(r)
+    out = []
+    for rows in groups.values():
+        if len(rows) < 2:
+            continue
+        per_import = {}
+        for r in rows:
+            per_import.setdefault(r["import_id"], []).append(r)
+        keep_n = max(len(v) for v in per_import.values())
+        if keep_n >= len(rows):
+            continue
+        ranked = sorted(rows, key=lambda r: (r["kind_source"] == "manual", r["import_id"] or 0, r["id"]), reverse=True)
+        keepers, extras = ranked[:keep_n], ranked[keep_n:]
+        for i, k in enumerate(keepers):
+            mine = extras[i::keep_n]
+            if mine:
+                out.append({"keep": k, "remove": mine})
+    out.sort(key=lambda g: (g["keep"]["date"], g["keep"]["donor"]), reverse=True)
+    return out
+
+
+def remove_giving_duplicates(conn, groups, chosen_ids=None):
+    """Delete the extra copies. If any copy had a Gift/Rent choice made by hand,
+    the kept one gets it."""
+    n = 0
+    for g in groups:
+        keep = g["keep"]
+        for r in g["remove"]:
+            if chosen_ids is not None and r["id"] not in chosen_ids:
+                continue
+            if r["kind_source"] == "manual" and keep["kind_source"] != "manual":
+                conn.execute("UPDATE donations SET kind=?, kind_source='manual' WHERE id=?", (r["kind"], keep["id"]))
+            conn.execute("DELETE FROM donations WHERE id=?", (r["id"],))
+            n += 1
+    conn.commit()
+    return n

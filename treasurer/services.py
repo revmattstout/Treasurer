@@ -70,8 +70,27 @@ def import_giving(conn, filename, data, platform=None, source_note=None):
     records = parse_giving_csv(decode(data), platform)
     import_id = _record_import(conn, "giving", filename, source_note)
     pats = rent_patterns(conn)
-    added = rent = 0
+    added = rent = updated = 0
+    # A payment already on file is the same date, name and gross amount, whatever
+    # platform was picked, fund or fees (exports from the same platform can differ
+    # on fees). Counted one-to-one, so two identical payments in a file stay two.
+    existing, seen = {}, {}
     for r in records:
+        key = (r["date"], (r["donor"] or "").strip().lower(), round(r["gross"], 2))
+        if key not in existing:
+            existing[key] = [x["id"] for x in conn.execute(
+                "SELECT id FROM donations WHERE date=? AND lower(trim(donor))=? AND ROUND(gross, 2)=? ORDER BY id",
+                key)]
+        n = seen.get(key, 0)
+        seen[key] = n + 1
+        if n < len(existing[key]):
+            # Already have it: refresh fees and details from the newer file, keep the rest
+            # (including a Gift/Rent choice made by hand)
+            conn.execute("UPDATE donations SET fee=?, net=?, method=COALESCE(?, method), "
+                         "platform=COALESCE(platform, ?) WHERE id=?",
+                         (r["fee"], r["net"], r["method"], r["platform"], existing[key][n]))
+            updated += 1
+            continue
         kind = "rent" if is_rent_fund(r["fund"], pats) else "gift"
         cur = conn.execute(
             "INSERT OR IGNORE INTO donations(date, gross, fee, net, donor, fund, method, platform, kind, import_id, fingerprint) "
@@ -83,7 +102,7 @@ def import_giving(conn, filename, data, platform=None, source_note=None):
     conn.execute("UPDATE imports SET rows_added=?, rows_skipped=? WHERE id=?",
                  (added, len(records) - added, import_id))
     conn.commit()
-    return {"added": added, "skipped": len(records) - added, "rent": rent}
+    return {"added": added, "skipped": len(records) - added, "rent": rent, "already": updated}
 
 
 def add_receipt_or_check(conn, receipts_dir, filename, data, use_ai=True, purpose=None,

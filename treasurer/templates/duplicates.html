@@ -2,7 +2,8 @@
 {% from "_macros.html" import csrf with context %}
 {% block title %}Duplicates{% endblock %}
 {% block content %}
-<h1>Duplicate transactions</h1>
+<h1>Duplicates</h1>
+{% if pairs %}<h2 style="margin-top:0">Bank transactions</h2>{% endif %}
 <p class="muted">Transactions that came in twice: once on an uploaded statement and once from the bank connection. They have the same amount on the same account within a few days, in the period both cover. For each one, the bank-connection copy is kept. Its category, notes, matched receipt and matched checks are taken from the statement copy where you set them, so nothing you did is lost.</p>
 
 {% if pairs %}
@@ -36,7 +37,38 @@
   </div>
   <p class="small muted">Uncheck any pair that is really two separate transactions.</p>
 </form>
-{% else %}
-<div class="panel">✓ No duplicates found between uploaded statements and the bank connection.</div>
+{% endif %}
+
+{% if giving %}
+<h2>Online gifts and rent payments imported twice</h2>
+<p class="muted small">The same payment (same date, name and gross amount) came in from two uploads, for example the same Planning Center export uploaded once with the platform picked and once without. One copy is kept: the one you changed to Gift/Rent by hand, else the most recently imported (it has the newest fee figures).</p>
+<form method="post">
+  {{ csrf() }}<input type="hidden" name="what" value="giving">
+  <div class="row" style="margin-bottom:10px">
+    <button>Remove selected duplicates</button>
+    <label class="small"><input type="checkbox" checked onclick="document.querySelectorAll('input[name=gift]').forEach(c => c.checked = this.checked)"> Select all ({{ giving|map(attribute='remove')|map('length')|sum }})</label>
+  </div>
+  <div class="panel table-scroll">
+  <table>
+    <thead><tr><th></th><th>Date</th><th>Name</th><th class="num">Gross</th><th>Kept copy</th><th>Duplicate (removed)</th></tr></thead>
+    <tbody>
+    {% for g in giving %}{% for r in g.remove %}
+    <tr>
+      <td><input type="checkbox" name="gift" value="{{ r.id }}" checked aria-label="Remove duplicate payment from {{ r.donor }}"></td>
+      <td style="white-space:nowrap">{{ g.keep.date }}</td>
+      <td>{{ g.keep.donor }}</td>
+      <td class="num">{{ g.keep.gross|money }}</td>
+      <td class="small">{{ g.keep.fund }} · {{ g.keep.kind }}{% if g.keep.kind_source == 'manual' %} (changed){% endif %} · fee {{ g.keep.fee|money }}{% if g.keep.platform %} · {{ g.keep.platform }}{% endif %}</td>
+      <td class="small">{{ r.fund }} · {{ r.kind }}{% if r.kind_source == 'manual' %} (changed){% endif %} · fee {{ r.fee|money }}{% if r.platform %} · {{ r.platform }}{% endif %}</td>
+    </tr>
+    {% endfor %}{% endfor %}
+    </tbody>
+  </table>
+  </div>
+</form>
+{% endif %}
+
+{% if not pairs and not giving %}
+<div class="panel">✓ No duplicates found.</div>
 {% endif %}
 {% endblock %}

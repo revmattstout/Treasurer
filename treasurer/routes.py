@@ -101,11 +101,12 @@ def index():
     }
     imports = conn.execute("SELECT * FROM imports ORDER BY id DESC LIMIT 8").fetchall()
     bank_error = get_setting(conn, "simplefin_last_error") if get_setting(conn, "simplefin_access") else None
-    from .dedupe import find_pairs
+    from .dedupe import find_pairs, giving_duplicates
     from .housing import rent_roll
     rent_now = rent_roll(conn, date.today().strftime("%Y-%m"))
     return render_template("index.html", months=months, latest=latest, counts=counts, imports=imports,
-                           bank_error=bank_error, duplicate_count=len(find_pairs(conn)), rent_now=rent_now)
+                           bank_error=bank_error, rent_now=rent_now,
+                           duplicate_count=len(find_pairs(conn)) + sum(len(g["remove"]) for g in giving_duplicates(conn)))
 
 
 # ---------------------------------------------------------------- uploads
@@ -160,6 +161,7 @@ def upload_giving():
             continue
         flash(f"{f.filename}: imported {res['added'] - res['rent']} gifts"
               + (f" and {res['rent']} rent payments" if res["rent"] else "")
+              + (f"; {res['already']} already on file (fees updated from this file)" if res.get("already") else "")
               + (f" ({res['skipped']} already imported, skipped)" if res["skipped"] else "") + ".",
               "success")
     return redirect(url_for("main.donations"))
@@ -841,9 +843,15 @@ def report_csv(month):
 
 @bp.route("/duplicates", methods=["GET", "POST"])
 def duplicates():
-    from .dedupe import analyze, merge_pairs, unify_names
+    from .dedupe import analyze, giving_duplicates, merge_pairs, remove_giving_duplicates, unify_names
     conn = get_db()
     pairs, aliases = analyze(conn)
+    giving = giving_duplicates(conn)
+    if request.method == "POST" and request.form.get("what") == "giving":
+        chosen = {int(x) for x in request.form.getlist("gift")}
+        n = remove_giving_duplicates(conn, giving, chosen)
+        flash(f"Removed {n} duplicate online payment{'s' if n != 1 else ''}.", "success")
+        return redirect(url_for("main.duplicates"))
     if request.method == "POST":
         chosen = set(request.form.getlist("pair"))
         selected = [(s_, u) for s_, u in pairs if f"{s_['id']}-{u['id']}" in chosen]
@@ -855,7 +863,7 @@ def duplicates():
                 msg += f" The bank account “{old}” is now called “{new}”."
         flash(msg, "success")
         return redirect(url_for("main.duplicates"))
-    return render_template("duplicates.html", pairs=pairs, aliases=aliases)
+    return render_template("duplicates.html", pairs=pairs, aliases=aliases, giving=giving)
 
 
 # ---------------------------------------------------------------- bank connection (SimpleFIN)
