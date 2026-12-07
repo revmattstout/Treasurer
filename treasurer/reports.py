@@ -333,6 +333,7 @@ def build_report(conn, month):
         },
         "top_payees": top_payees,
         "uncategorized": uncategorized,
+        "payout_suspects": [dict(t) for t in payout_suspects(conn, start, end)],
     }
 
 
@@ -343,6 +344,7 @@ def report_for_ai(report):
     r["receipts"] = {k: v for k, v in report["receipts"].items() if k != "missing"}
     r["receipts"]["missing_count"] = len(report["receipts"]["missing"])
     r.pop("top_payees", None)
+    r["payout_suspects"] = len(report.get("payout_suspects") or [])
     r["rent"] = {k: v for k, v in report["rent"].items() if k != "by_payer"}  # no resident names
     hs = report["housing"]
     r["housing"] = {k: hs[k] for k in ("expected", "occupied", "rooms", "paid_count", "behind_count", "owed",
@@ -446,3 +448,25 @@ def housing_section(conn, month):
                     "owed": round(-b["balance"], 2), "paid_in_month": b["paid_in_month"]} for b in roll["behind"]],
         "start": roll["start"],
     }
+
+
+def payout_suspects(conn, start=None, end=None):
+    """Bank deposits that look like giving-platform payouts (Stripe, Planning
+    Center...) but are counted as income or left uncategorized. The gifts and
+    rent inside a payout are already counted from the giving records, so
+    counting the deposit too would count that money twice."""
+    pats = [r[0].upper() for r in conn.execute(
+        "SELECT r.pattern FROM rules r JOIN categories c ON c.name=r.category WHERE c.kind='payout'")]
+    if not pats:
+        return []
+    sql = ("SELECT t.* FROM transactions t LEFT JOIN categories c ON c.name=t.category "
+           "WHERE t.amount > 0 AND (t.category IS NULL OR c.kind='income')")
+    params = []
+    if start:
+        sql += " AND t.date >= ?"
+        params.append(start)
+    if end:
+        sql += " AND t.date <= ?"
+        params.append(end)
+    return [t for t in conn.execute(sql + " ORDER BY t.date", params).fetchall()
+            if any(p in (t["description"] or "").upper() for p in pats)]

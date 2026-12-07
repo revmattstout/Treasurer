@@ -273,6 +273,8 @@ DEFAULT_ROOMS = [(f"Unit {u}", f"Room {r}", 375.0 if u == 1 else 475.0, 10 * u +
 _OLD_DEFAULT_ROOMS = {("Unit 1", f"Room {r}", 375.0) for r in "ABC"} | \
     {(f"Unit {u}", f"Room {r}", 475.0) for u in (2, 3, 4) for r in "ABCD"}
 
+PAYOUT_RULE_PRIORITY = 5
+
 DEFAULT_SETTINGS = {
     "org_name": "VSU Wesley Foundation",
     "fiscal_year_start_month": "1",
@@ -322,7 +324,10 @@ def init_db(conn):
         conn.executemany(
             "INSERT INTO rules(pattern, category, priority) VALUES (?,?,?)",
             # Earlier entries win; longer, more specific patterns first.
-            [(p, c, 100 - min(len(p), 50)) for p, c in DEFAULT_RULES],
+            # Giving-platform payouts first, so "Deposit STRIPE TRANSFER" isn't caught
+            # by the general "DEPOSIT" rule and counted as income a second time
+            [(p, c, PAYOUT_RULE_PRIORITY if c == "Online Giving Payout" else 100 - min(len(p), 50))
+             for p, c in DEFAULT_RULES],
         )
     for k, v in DEFAULT_SETTINGS.items():
         conn.execute("INSERT OR IGNORE INTO settings(key, value) VALUES (?,?)", (k, v))
@@ -362,6 +367,9 @@ def init_db(conn):
         conn.execute("UPDATE residents SET deposit_due=0 WHERE move_out IS NOT NULL AND move_out < ?", (today,))
         set_setting(conn, "deposits_v1", "1")
     conn.execute("INSERT OR IGNORE INTO categories(name, kind) VALUES ('Security Deposits', 'deposit')")
+    if not get_setting(conn, "payout_rules_first_v1"):
+        _payout_rules_first(conn)
+        set_setting(conn, "payout_rules_first_v1", "1")
     if "transaction_id" not in {r[1] for r in conn.execute("PRAGMA table_info(rent_payments)")}:
         conn.execute("ALTER TABLE rent_payments ADD COLUMN transaction_id INTEGER "
                      "REFERENCES transactions(id) ON DELETE CASCADE")
@@ -435,3 +443,18 @@ def set_setting(conn, key, value):
         "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
         (key, value),
     )
+
+
+def _payout_rules_first(conn):
+    """Upgrade: give payout rules top priority and re-file deposits that a
+    general income rule had categorized but a payout rule also matches."""
+    conn.execute("UPDATE rules SET priority=? WHERE category IN (SELECT name FROM categories WHERE kind='payout')",
+                 (PAYOUT_RULE_PRIORITY,))
+    payout_rules = conn.execute("SELECT r.pattern, r.category FROM rules r JOIN categories c ON c.name=r.category "
+                                "WHERE c.kind='payout'").fetchall()
+    for t in conn.execute("SELECT id, description FROM transactions WHERE amount > 0 AND "
+                          "(category IS NULL OR category_source='rule')").fetchall():
+        text = (t["description"] or "").upper()
+        hit = next((r["category"] for r in payout_rules if r["pattern"].upper() in text), None)
+        if hit:
+            conn.execute("UPDATE transactions SET category=?, category_source='rule' WHERE id=?", (hit, t["id"]))

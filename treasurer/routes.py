@@ -101,13 +101,15 @@ def index():
     }
     imports = conn.execute("SELECT * FROM imports ORDER BY id DESC LIMIT 8").fetchall()
     bank_error = get_setting(conn, "simplefin_last_error") if get_setting(conn, "simplefin_access") else None
+    from .reports import payout_suspects
+    suspects = payout_suspects(conn)
     from .dedupe import find_pairs, giving_duplicates
     from .housing import rent_roll
     rent_now = rent_roll(conn, date.today().strftime("%Y-%m"))
     from .housing import deposits_overview
     deposits = deposits_overview(conn)
     return render_template("index.html", months=months, latest=latest, counts=counts, imports=imports,
-                           bank_error=bank_error, rent_now=rent_now, deposits=deposits,
+                           bank_error=bank_error, rent_now=rent_now, deposits=deposits, suspects=suspects,
                            duplicate_count=len(find_pairs(conn)) + sum(len(g["remove"]) for g in giving_duplicates(conn)))
 
 
@@ -408,6 +410,19 @@ def set_notes(tx_id):
     conn.execute("UPDATE transactions SET notes=? WHERE id=?", (request.form.get("notes") or None, tx_id))
     conn.commit()
     return redirect(_back() or url_for("main.transactions"))
+
+
+@bp.route("/transactions/fix-payouts", methods=["POST"])
+def fix_payouts():
+    from .reports import payout_suspects
+    conn = get_db()
+    ids = [t["id"] for t in payout_suspects(conn)]
+    conn.executemany("UPDATE transactions SET category='Online Giving Payout', category_source='manual' WHERE id=?",
+                     [(i,) for i in ids])
+    conn.commit()
+    flash(f"{len(ids)} payout deposit{'s are' if len(ids) != 1 else ' is'} now categorized Online Giving Payout, "
+          "so that money is counted once (from the giving records).", "success")
+    return redirect(_back() or url_for("main.index"))
 
 
 @bp.route("/transactions/apply-rules", methods=["POST"])
