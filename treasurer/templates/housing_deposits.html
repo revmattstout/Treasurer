@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf with context %}
+{% block title %}Security deposits{% endblock %}
+{% block content %}
+<div class="report-head">
+  <div>
+    <h1 style="margin-bottom:4px">Security deposits</h1>
+    <div class="small muted">New residents pay one month's rent as a security deposit, refunded when they move out if the room is in good condition. Deposits are held for residents, so they aren't counted as income.</div>
+  </div>
+  <div class="row no-print">
+    <a class="btn secondary" href="{{ url_for('main.housing') }}">Rooms</a>
+    <a class="btn secondary" href="{{ url_for('main.housing_rent') }}">Rent status</a>
+  </div>
+</div>
+
+<div class="stats" style="margin-top:14px">
+  <div class="stat"><div class="label">Deposits held</div><div class="value">{{ o.held_total|money }}</div><div class="sub">for {{ o.held_count }} resident{{ 's' if o.held_count != 1 }}</div></div>
+  <div class="stat"><div class="label">Refunds due</div><div class="value {{ 'neg' if o.refunds_due }}">{{ o.refunds_due|length }}</div><div class="sub">{{ o.refund_due_total|money }}</div></div>
+  <div class="stat"><div class="label">Not paid yet</div><div class="value {{ 'neg' if o.owed }}">{{ o.owed|length }}</div><div class="sub">residents</div></div>
+</div>
+
+{% if o.refunds_due %}
+<h2>Refunds due (moved out)</h2>
+<div class="panel table-scroll">
+<table>
+  <thead><tr><th>Resident</th><th>Room</th><th>Moved out</th><th class="num">Held</th><th>Record refund</th></tr></thead>
+  <tbody>{% for r in o.refunds_due %}
+  <tr>
+    <td>{{ r.name }}</td><td>{{ r.unit }}, {{ r.room }}</td><td>{{ r.move_out }}</td><td class="num">{{ r.held|money }}</td>
+    <td>
+      <form method="post" class="row" style="gap:6px">
+        {{ csrf() }}<input type="hidden" name="action" value="refund"><input type="hidden" name="resident_id" value="{{ r.resident_id }}">
+        <input type="date" name="date" value="{{ today }}" aria-label="Refund date">
+        <input type="text" name="amount" value="{{ '%.2f'|format(r.held) }}" inputmode="decimal" style="width:90px;text-align:right" aria-label="Amount refunded">
+        <input type="text" name="note" placeholder="Note (e.g. $50 kept for repairs)" style="width:200px" aria-label="Note">
+        <button>Record refund</button>
+      </form>
+    </td>
+  </tr>{% endfor %}</tbody>
+</table>
+<p class="small muted">Enter the amount actually refunded; if part was kept for damage, enter the rest and say why in the note. If you write a refund check, categorize it as <b>Security Deposits</b> on the Transactions page so it isn't counted as an expense.</p>
+</div>
+{% endif %}
+
+<h2>All residents</h2>
+<div class="panel table-scroll">
+<table>
+  <thead><tr><th>Resident</th><th>Room</th><th class="num">Deposit</th><th class="num">Paid</th><th>Status</th><th>Details</th></tr></thead>
+  <tbody>
+  {% for r in o.rows %}
+  <tr>
+    <td>{{ r.name }}{% if r.move_out %}<div class="small muted">moved out {{ r.move_out }}</div>{% endif %}</td>
+    <td>{{ r.unit }}, {{ r.room }}</td>
+    <td class="num">{{ r.due|money }}</td>
+    <td class="num">{{ r.paid|money }}</td>
+    <td>{% if r.status == 'held' %}<span class="chip ok">✓ paid · held</span>
+        {% elif r.status == 'owed' %}<span class="chip warn">not paid</span>
+        {% elif r.status == 'partial' %}<span class="chip warn">partly paid</span>
+        {% elif r.status == 'refund due' %}<span class="chip warn">refund due</span>
+        {% elif r.status == 'refunded' %}<span class="chip ok">refunded {{ r.refund_date }}</span>{% if r.kept > 0.004 %} <span class="small muted">({{ r.kept|money }} kept)</span>{% endif %}
+        {% elif r.status == 'never paid' %}<span class="chip">never paid</span>
+        {% else %}<span class="muted">—</span>{% endif %}</td>
+    <td class="small">
+      {% if r.prepaid %}<div>paid before it was tracked here</div>{% endif %}
+      {% for p in r.payments %}<div>{{ p.date }} · {{ p.amount|money }} · {{ p.how }}</div>{% endfor %}
+      {% if r.refund_date %}<div>Refunded {{ r.refunded|money }} on {{ r.refund_date }}{% if r.refund_note %} · {{ r.refund_note }}{% endif %}
+        <form method="post" class="inline">{{ csrf() }}<input type="hidden" name="action" value="undo_refund"><input type="hidden" name="resident_id" value="{{ r.resident_id }}"><button class="link small">undo</button></form></div>{% endif %}
+    </td>
+  </tr>
+  {% else %}<tr><td colspan="6" class="muted">No residents yet. Add them on the <a href="{{ url_for('main.housing') }}">Rooms</a> page.</td></tr>{% endfor %}
+  </tbody>
+</table>
+<p class="small muted">Deposits paid online count automatically when you set the payment to <b>Security deposit</b> on Giving &amp; Rent (or the fund is named "Deposit"). A deposit by check counts when the check photo is marked Security deposit, or when its bank deposit is assigned on Giving &amp; Rent.</p>
+</div>
+
+{% if residents %}
+<h2>Record a deposit paid another way</h2>
+<form class="panel row" method="post">
+  {{ csrf() }}<input type="hidden" name="action" value="record">
+  <select name="resident_id" aria-label="Resident">{% for r in residents %}<option value="{{ r.id }}">{{ r.name }} ({{ r.unit }}, {{ r.room }})</option>{% endfor %}</select>
+  <input type="date" name="date" aria-label="Date paid">
+  <input type="text" name="amount" placeholder="Amount" inputmode="decimal" style="width:110px" required aria-label="Amount">
+  <input type="text" name="note" placeholder="How (cash, Venmo…)" style="width:170px" aria-label="How paid">
+  <button>Record</button>
+</form>
+{% endif %}
+{% endblock %}

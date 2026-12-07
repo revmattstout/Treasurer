@@ -51,6 +51,7 @@
           <td><select form="{{ fid }}" name="kind" aria-label="Counts as">
             <option value="gift" {{ 'selected' if c.kind == 'gift' }}>Gift</option>
             <option value="rent" {{ 'selected' if c.kind == 'rent' }}>Rent</option>
+            <option value="deposit" {{ 'selected' if c.kind == 'deposit' }}>Security deposit</option>
             <option value="other" {{ 'selected' if c.kind == 'other' }}>Other</option></select></td>
           <td style="white-space:nowrap">{% if c.transaction_id %}{{ c.tx_date }}<br>{{ c.tx_amount|money }}{% else %}<span class="muted">—</span>{% endif %}</td>
           <td style="white-space:nowrap">
@@ -68,7 +69,7 @@
           <td><input form="{{ fid }}" type="text" name="check_number" style="width:60px" aria-label="New check number"></td>
           <td></td>
           <td><input form="{{ fid }}" type="text" name="memo" style="width:130px" aria-label="New check memo"></td>
-          <td><select form="{{ fid }}" name="kind" aria-label="New check counts as"><option value="gift">Gift</option><option value="rent">Rent</option><option value="other">Other</option></select></td>
+          <td><select form="{{ fid }}" name="kind" aria-label="New check counts as"><option value="gift">Gift</option><option value="rent">Rent</option><option value="deposit">Security deposit</option><option value="other">Other</option></select></td>
           <td></td>
           <td><form id="{{ fid }}" method="post" action="{{ url_for('main.add_check_line', batch_id=b.id) }}" class="inline">
             {{ csrf() }}<input type="hidden" name="back" value="{{ back }}"><button class="secondary">Add</button></form></td>

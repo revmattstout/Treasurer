@@ -23,13 +23,16 @@ from .receipts import mime_for, store_file
 
 GIFT_CATEGORY = "Donations - Cash & Check"
 # Deposits in these categories (or uncategorized) are split by their checks
-SPLITTABLE = (None, GIFT_CATEGORY, RENT_CATEGORY)
+SPLITTABLE = (None, GIFT_CATEGORY, RENT_CATEGORY, "Security Deposits")
 WINDOW_BEFORE_DAYS = 5
 WINDOW_AFTER_DAYS = 10
 
 
 def guess_kind(conn, payer, memo):
+    from .db import deposit_patterns
     pats = rent_patterns(conn)
+    if memo and is_rent_fund(memo, deposit_patterns(conn)):
+        return "deposit"
     if memo and is_rent_fund(memo, pats):
         return "rent"
     if payer and conn.execute(
@@ -155,5 +158,5 @@ def allocation(conn, start, end):
     for r in conn.execute(
             "SELECT t.id, c.kind, SUM(c.amount) amt FROM transactions t JOIN checks c ON c.transaction_id = t.id "
             "WHERE t.date BETWEEN ? AND ? AND c.amount IS NOT NULL GROUP BY t.id, c.kind", (start, end)):
-        out.setdefault(r["id"], {"gift": 0.0, "rent": 0.0, "other": 0.0})[r["kind"]] += r["amt"]
+        out.setdefault(r["id"], {"gift": 0.0, "rent": 0.0, "deposit": 0.0, "other": 0.0})[r["kind"]] += r["amt"]
     return out

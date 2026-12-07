@@ -14,6 +14,7 @@
       <input type="date" id="as_of" name="as_of" value="{{ as_of }}" onchange="this.form.submit()">
     </form>
     <a class="btn" href="{{ url_for('main.housing_rent', month=as_of[:7]) }}">Rent status</a>
+    <a class="btn secondary" href="{{ url_for('main.housing_deposits') }}">Security deposits</a>
     <button class="secondary" onclick="window.print()">Print</button>
   </div>
 </div>
@@ -49,6 +50,8 @@
               <label>Move-in date</label><input type="date" name="move_in" value="{{ res.move_in }}" required>
               <label>Move-out date (last day)</label><input type="date" name="move_out" value="{{ res.move_out or '' }}">
               <label>Rent also paid by (names, comma-separated)</label><input type="text" name="other_names" value="{{ res.other_names or '' }}" placeholder="e.g. a parent">
+              <label>Security deposit</label><input type="text" name="deposit_due" inputmode="decimal" value="{{ '%.2f'|format(res.deposit_due) if res.deposit_due else '' }}" placeholder="0.00">
+              <label style="flex-direction:row;gap:6px"><input type="checkbox" name="deposit_prepaid" {{ 'checked' if res.deposit_prepaid }}> Deposit paid before it was tracked here</label>
               <label>Owed when rent tracking started (use a minus sign if they'd paid ahead)</label><input type="text" name="opening_balance" inputmode="decimal" value="{{ '%.2f'|format(res.opening_balance) if res.opening_balance else '' }}" placeholder="0.00">
               <button class="secondary">Save</button>
             </form>

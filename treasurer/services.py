@@ -1,6 +1,6 @@
 """Import operations shared by web uploads and the email inbox."""
 from . import ai
-from .db import is_rent_fund, rent_patterns
+from .db import deposit_patterns, fund_kind, is_rent_fund, rent_patterns
 from .categorize import apply_rules
 from .importers import (ImportError_, _with_occurrence, decode, parse_bank_file, parse_date,
                         parse_giving_csv)
@@ -69,7 +69,7 @@ def import_giving(conn, filename, data, platform=None, source_note=None):
     """Import an online giving CSV. Raises ImportError_."""
     records = parse_giving_csv(decode(data), platform)
     import_id = _record_import(conn, "giving", filename, source_note)
-    pats = rent_patterns(conn)
+    pats, dpats = rent_patterns(conn), deposit_patterns(conn)
     added = rent = updated = 0
     # A payment already on file is the same date, name and gross amount, whatever
     # platform was picked, fund or fees (exports from the same platform can differ
@@ -91,14 +91,14 @@ def import_giving(conn, filename, data, platform=None, source_note=None):
                          (r["fee"], r["net"], r["method"], r["platform"], existing[key][n]))
             updated += 1
             continue
-        kind = "rent" if is_rent_fund(r["fund"], pats) else "gift"
+        kind = fund_kind(r["fund"], pats, dpats)
         cur = conn.execute(
             "INSERT OR IGNORE INTO donations(date, gross, fee, net, donor, fund, method, platform, kind, import_id, fingerprint) "
             "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
             (r["date"], r["gross"], r["fee"], r["net"], r["donor"], r["fund"], r["method"],
              r["platform"], kind, import_id, r["fingerprint"]))
         added += cur.rowcount
-        rent += cur.rowcount if kind == "rent" else 0
+        rent += cur.rowcount if kind in ("rent", "deposit") else 0
     conn.execute("UPDATE imports SET rows_added=?, rows_skipped=? WHERE id=?",
                  (added, len(records) - added, import_id))
     conn.commit()

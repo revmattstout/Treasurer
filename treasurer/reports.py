@@ -71,6 +71,7 @@ def period_totals(conn, start, end):
     giving_by_fund = defaultdict(float)
     expense = defaultdict(float)
     payouts = transfers = 0.0
+    deposits_in = deposits_out = 0.0   # security deposits received / refunded (held, not income)
 
     alloc = check_allocation(conn, start, end)
     for r in conn.execute(
@@ -82,11 +83,12 @@ def period_totals(conn, start, end):
             # or rent; anything not covered by a photographed check (or checks
             # marked "other") stays with the deposit's own category.
             a = alloc[r["id"]]
-            covered = a["gift"] + a["rent"] + a["other"]
+            covered = a["gift"] + a["rent"] + a["deposit"] + a["other"]
             scale = min(1.0, amt / covered) if covered else 1.0
             income[GIFT_CATEGORY] += a["gift"] * scale
             income[RENT_CATEGORY] += a["rent"] * scale
-            rest = amt - (a["gift"] + a["rent"]) * scale
+            deposits_in += a["deposit"] * scale
+            rest = amt - (a["gift"] + a["rent"] + a["deposit"]) * scale
             if rest > 0.004:
                 income[cat or UNCAT_IN] += rest
             continue
@@ -95,6 +97,11 @@ def period_totals(conn, start, end):
             payouts += amt
         elif kind == "transfer":
             transfers += amt
+        elif kind == "deposit":
+            if amt >= 0:
+                deposits_in += amt
+            else:
+                deposits_out += -amt
         elif kind == "income":
             income[cat] += amt
         elif kind == "expense":
@@ -119,6 +126,8 @@ def period_totals(conn, start, end):
         if g["kind"] == "rent":
             rent_total += g["gross"]
             n_rent += g["n"]
+        elif g["kind"] == "deposit":
+            deposits_in += g["gross"]
         else:
             giving_by_fund[g["fund"]] += g["gross"]
             n_gifts += g["n"]
@@ -150,6 +159,8 @@ def period_totals(conn, start, end):
         "other_income": dict(income),
         "expenses": dict(expense),
         "payouts_deposited": round(payouts, 2),
+        "deposits_received": round(deposits_in, 2),
+        "deposits_refunded": round(deposits_out, 2),
         "transfers_net": round(transfers, 2),
         "total_income": round(total_income, 2),
         "total_expense": round(total_expense, 2),
@@ -334,7 +345,9 @@ def report_for_ai(report):
     r.pop("top_payees", None)
     r["rent"] = {k: v for k, v in report["rent"].items() if k != "by_payer"}  # no resident names
     hs = report["housing"]
-    r["housing"] = {k: hs[k] for k in ("expected", "occupied", "rooms", "paid_count", "behind_count", "owed")}
+    r["housing"] = {k: hs[k] for k in ("expected", "occupied", "rooms", "paid_count", "behind_count", "owed",
+                                       "deposits_received", "deposits_refunded", "deposits_held",
+                                       "deposit_refunds_due", "deposits_owed")}
     c = report["checks"]
     r["checks"] = {k: c[k] for k in ("gift_total", "gift_count", "donor_count", "rent_total", "unmatched_count")}
     r["uncategorized_count"] = len(report["uncategorized"])
@@ -415,10 +428,18 @@ def check_section(conn, start, end):
 
 
 def housing_section(conn, month):
-    """Rent status for the month (counting payments received to date)."""
-    from .housing import rent_roll
+    """Rent status for the month (counting payments received to date), and
+    security deposits (held for residents, not income)."""
+    from .housing import deposits_overview, rent_roll
     roll = rent_roll(conn, month)
+    dep = deposits_overview(conn)
+    totals = period_totals(conn, *month_bounds(month))
     return {
+        "deposits_received": totals["deposits_received"], "deposits_refunded": totals["deposits_refunded"],
+        "deposits_held": dep["held_total"], "deposits_held_count": dep["held_count"],
+        "deposit_refunds_due": len(dep["refunds_due"]), "deposits_owed": len(dep["owed"]),
+        "deposits_owed_names": [r["name"] for r in dep["owed"]],
+        "refunds_due_names": [r["name"] for r in dep["refunds_due"]],
         "expected": roll["expected"], "occupied": roll["occupied"], "rooms": roll["rooms"],
         "paid_count": roll["paid_count"], "behind_count": len(roll["behind"]), "owed": roll["owed"],
         "behind": [{"name": b["name"], "unit": b["unit"], "room": b["room"], "status": b["status"],

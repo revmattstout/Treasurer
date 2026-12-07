@@ -30,7 +30,7 @@ def tx(conn):
 
 def test_rent_deposit_listed_and_split_between_students(app, client, conn):
     page = client.get("/donations").data.decode()
-    assert "Rent deposited at the bank" in page and "$950.00" in page and "not assigned" in page
+    assert "Rent and security deposits paid at the bank" in page and "$950.00" in page and "not assigned" in page
     assert "$25.00" not in page.split("Online payments")[0]  # only rent-categorized deposits
     r = client.post(f"/rent-deposits/{tx(conn)}/assign", data={"resident_id": rid(conn, "Jordan Lee"), "amount": "475"},
                     follow_redirects=True)

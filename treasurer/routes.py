@@ -31,7 +31,7 @@ def inject_globals():
 def _categories(conn):
     return conn.execute(
         "SELECT * FROM categories ORDER BY CASE kind WHEN 'income' THEN 0 WHEN 'payout' THEN 1 "
-        "WHEN 'transfer' THEN 2 ELSE 3 END, name").fetchall()
+        "WHEN 'transfer' THEN 2 WHEN 'deposit' THEN 3 ELSE 4 END, name").fetchall()
 
 
 def _back():
@@ -104,8 +104,10 @@ def index():
     from .dedupe import find_pairs, giving_duplicates
     from .housing import rent_roll
     rent_now = rent_roll(conn, date.today().strftime("%Y-%m"))
+    from .housing import deposits_overview
+    deposits = deposits_overview(conn)
     return render_template("index.html", months=months, latest=latest, counts=counts, imports=imports,
-                           bank_error=bank_error, rent_now=rent_now,
+                           bank_error=bank_error, rent_now=rent_now, deposits=deposits,
                            duplicate_count=len(find_pairs(conn)) + sum(len(g["remove"]) for g in giving_duplicates(conn)))
 
 
@@ -265,7 +267,7 @@ def update_check(check_id):
     except ValueError as e:
         flash(str(e), "error")
         return redirect(_back() or url_for("main.checks_page"))
-    kind = f.get("kind") if f.get("kind") in ("gift", "rent", "other") else "gift"
+    kind = f.get("kind") if f.get("kind") in ("gift", "rent", "deposit", "other") else "gift"
     conn.execute("UPDATE checks SET payer=?, amount=?, check_date=?, check_number=?, memo=?, kind=? WHERE id=?",
                  (f.get("payer") or None, abs(amt) if amt is not None else None, d,
                   f.get("check_number") or None, f.get("memo") or None, kind, check_id))
@@ -285,7 +287,7 @@ def add_check_line(batch_id):
     except ValueError as e:
         flash(str(e), "error")
         return redirect(_back() or url_for("main.checks_page"))
-    kind = f.get("kind") if f.get("kind") in ("gift", "rent", "other") else "gift"
+    kind = f.get("kind") if f.get("kind") in ("gift", "rent", "deposit", "other") else "gift"
     conn.execute("INSERT INTO checks(batch_id, payer, amount, check_number, memo, kind) VALUES (?,?,?,?,?,?)",
                  (batch_id, f.get("payer") or None, abs(amt) if amt is not None else None,
                   f.get("check_number") or None, f.get("memo") or None, kind))
@@ -427,8 +429,8 @@ def suggest():
         flash("Nothing to categorize.", "success")
         return redirect(url_for("main.transactions"))
     cats = _categories(conn)
-    income = [c["name"] for c in cats if c["kind"] in ("income", "payout", "transfer")]
-    expense = [c["name"] for c in cats if c["kind"] in ("expense", "transfer")]
+    income = [c["name"] for c in cats if c["kind"] in ("income", "payout", "transfer", "deposit")]
+    expense = [c["name"] for c in cats if c["kind"] in ("expense", "transfer", "deposit")]
     try:
         result = ai.suggest_categories([dict(r) for r in rows], income, expense)
     except ai.AIError as e:
@@ -449,7 +451,7 @@ def suggest():
 def donations():
     conn = get_db()
     month = request.args.get("month") or ""
-    kind = request.args.get("kind") if request.args.get("kind") in ("gift", "rent") else ""
+    kind = request.args.get("kind") if request.args.get("kind") in ("gift", "rent", "deposit") else ""
     sql, params = "SELECT * FROM donations WHERE 1=1", []
     if MONTH_RE.match(month):
         sql += " AND substr(date,1,7)=?"
@@ -476,9 +478,11 @@ def assign_rent_deposit(tx_id):
         res = conn.execute("SELECT name FROM residents WHERE id=?", (request.form.get("resident_id", type=int),)).fetchone()
         if not res:
             raise ValueError("Choose a resident.")
-        n = assign_deposit(conn, tx_id, request.form.get("resident_id", type=int), amt)
+        kind = request.form.get("kind")
+        n = assign_deposit(conn, tx_id, request.form.get("resident_id", type=int), amt, kind)
         conn.commit()
-        flash(f"{n:,.2f} of that deposit now counts as {res['name']}'s rent.", "success")
+        what = "security deposit" if kind == "deposit" else "rent"
+        flash(f"{n:,.2f} of that deposit now counts as {res['name']}'s {what}.", "success")
     except ValueError as e:
         flash(str(e), "error")
     return redirect(_back() or url_for("main.donations", kind="rent"))
@@ -503,14 +507,14 @@ def set_donation_kind(don_id):
         abort(404)
     choice = request.form.get("kind")
     if choice == "auto":
-        from .db import is_rent_fund, rent_patterns
-        kind = "rent" if is_rent_fund(d["fund"], rent_patterns(conn)) else "gift"
+        from .db import deposit_patterns, fund_kind, rent_patterns
+        kind = fund_kind(d["fund"], rent_patterns(conn), deposit_patterns(conn))
         conn.execute("UPDATE donations SET kind=?, kind_source=NULL WHERE id=?", (kind, don_id))
         flash(f"{d['donor']}'s {d['date']} payment is back to being sorted by its fund ({d['fund']}).", "success")
-    elif choice in ("gift", "rent"):
+    elif choice in ("gift", "rent", "deposit"):
         conn.execute("UPDATE donations SET kind=?, kind_source='manual' WHERE id=?", (choice, don_id))
-        flash(f"{d['donor']}'s {d['date']} payment of {d['gross']:,.2f} now counts as "
-              f"{'rent' if choice == 'rent' else 'a gift'}.", "success")
+        label = {"rent": "rent", "gift": "a gift", "deposit": "a security deposit"}[choice]
+        flash(f"{d['donor']}'s {d['date']} payment of {d['gross']:,.2f} now counts as {label}.", "success")
     conn.commit()
     return redirect(_back() or url_for("main.donations"))
 
@@ -533,21 +537,26 @@ def housing():
                 if not name:
                     raise ValueError("Enter the student's name.")
                 move_in = _date_or_none(f.get("move_in")) or date.today().isoformat()
-                conn.execute("INSERT INTO residents(name, room_id, move_in, other_names) VALUES (?,?,?,?)",
-                             (name, f.get("room_id", type=int), move_in, (f.get("other_names") or "").strip() or None))
-                flash(f"{name} added, moving in {move_in}.", "success")
+                room_id = f.get("room_id", type=int)
+                rent = conn.execute("SELECT rent FROM rooms WHERE id=?", (room_id,)).fetchone()[0]
+                # New residents owe a security deposit of one month's rent
+                conn.execute("INSERT INTO residents(name, room_id, move_in, other_names, deposit_due) VALUES (?,?,?,?,?)",
+                             (name, room_id, move_in, (f.get("other_names") or "").strip() or None, rent))
+                flash(f"{name} added, moving in {move_in}. Security deposit due: {rent:,.2f}.", "success")
             elif action == "edit_resident":
                 ob = parse_amount(f.get("opening_balance")) if (f.get("opening_balance") or "").strip() else None
-                conn.execute("UPDATE residents SET name=?, move_in=?, move_out=?, other_names=?, opening_balance=? "
-                             "WHERE id=?",
+                dep = parse_amount(f.get("deposit_due")) if (f.get("deposit_due") or "").strip() else 0.0
+                conn.execute("UPDATE residents SET name=?, move_in=?, move_out=?, other_names=?, opening_balance=?, "
+                             "deposit_due=?, deposit_prepaid=? WHERE id=?",
                              ((f.get("name") or "").strip(), _date_or_none(f.get("move_in")),
                               _date_or_none(f.get("move_out")), (f.get("other_names") or "").strip() or None,
-                              ob, f.get("id", type=int)))
+                              ob, abs(dep or 0), 1 if f.get("deposit_prepaid") else 0, f.get("id", type=int)))
                 flash("Resident saved.", "success")
             elif action == "move_out":
                 when = _date_or_none(f.get("move_out")) or date.today().isoformat()
                 conn.execute("UPDATE residents SET move_out=? WHERE id=?", (when, f.get("id", type=int)))
-                flash(f"Moved out as of {when}. Their history and payments are kept.", "success")
+                flash(f"Moved out as of {when}. Their history and payments are kept. If they paid a security "
+                      "deposit, it's now listed under Security deposits as a refund due.", "success")
             elif action == "delete_resident":
                 conn.execute("DELETE FROM residents WHERE id=?", (f.get("id", type=int),))
                 flash("Resident removed (entered by mistake).", "success")
@@ -635,6 +644,46 @@ def housing_rent():
     return render_template("housing_rent.html", roll=roll, month=month, months=months, residents=residents,
                            unmatched=h.unmatched_payments(conn), unassigned=unassigned,
                            start_chosen=get_setting(conn, "rent_tracking_start"))
+
+
+@bp.route("/housing/deposits", methods=["GET", "POST"])
+def housing_deposits():
+    from . import housing as h
+    conn = get_db()
+    if request.method == "POST":
+        f, action = request.form, request.form.get("action")
+        rid = f.get("resident_id", type=int)
+        try:
+            if action == "refund":
+                amt = parse_amount(f.get("amount"))
+                if amt is None:
+                    raise ValueError("Enter the amount refunded (0 if all of it was kept).")
+                conn.execute("UPDATE residents SET deposit_refund_date=?, deposit_refund_amount=?, deposit_refund_note=? "
+                             "WHERE id=?", (_date_or_none(f.get("date")) or date.today().isoformat(), abs(amt),
+                                            (f.get("note") or "").strip() or None, rid))
+                flash("Refund recorded. If you wrote a check, categorize it as Security Deposits on the Transactions "
+                      "page so it isn't counted as an expense.", "success")
+            elif action == "undo_refund":
+                conn.execute("UPDATE residents SET deposit_refund_date=NULL, deposit_refund_amount=NULL, "
+                             "deposit_refund_note=NULL WHERE id=?", (rid,))
+                flash("Refund removed.", "success")
+            elif action == "record":
+                amt = abs(parse_amount(f.get("amount")) or 0)
+                if not amt:
+                    raise ValueError("Enter the amount.")
+                conn.execute("INSERT INTO rent_payments(resident_id, date, amount, note, kind) VALUES (?,?,?,?, 'deposit')",
+                             (rid, _date_or_none(f.get("date")) or date.today().isoformat(), amt,
+                              (f.get("note") or "").strip() or None))
+                flash(f"Recorded a {amt:,.2f} security deposit.", "success")
+            conn.commit()
+        except ValueError as e:
+            flash(str(e), "error")
+        return redirect(url_for("main.housing_deposits"))
+    overview = h.deposits_overview(conn)
+    residents = conn.execute("SELECT r.id, r.name, rm.unit, rm.room FROM residents r JOIN rooms rm ON rm.id=r.room_id "
+                             "WHERE r.move_out IS NULL OR r.move_out >= ? ORDER BY r.name",
+                             (date.today().isoformat(),)).fetchall()
+    return render_template("housing_deposits.html", o=overview, residents=residents, today=date.today().isoformat())
 
 
 # ---------------------------------------------------------------- receipts
@@ -967,7 +1016,7 @@ def settings():
         elif action == "add_category":
             name = request.form.get("name", "").strip()
             kind = request.form.get("kind")
-            if name and kind in ("income", "expense", "payout", "transfer"):
+            if name and kind in ("income", "expense", "payout", "transfer", "deposit"):
                 conn.execute("INSERT OR IGNORE INTO categories(name, kind) VALUES (?,?)", (name, kind))
                 flash(f"Added category “{name}”.", "success")
         elif action == "rename_category":

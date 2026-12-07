@@ -51,6 +51,16 @@ Residents of the student house pay rent through Planning Center, in the same exp
   The first three are matched by name. Payments from a name that matches no resident are listed so you can link them once.
 - **Where it shows up:** residents behind on rent appear on the dashboard and in the treasurer's report. The board report shows counts only: rooms filled, residents paid up, residents behind and the amount owed.
 
+### Security deposits
+
+New residents pay one month's rent as a refundable security deposit. Residents already living in the house when this started are marked as paid.
+
+- **Online deposits:** on **Giving & Rent**, set a deposit payment's **Counts as** to **Security deposit**. A fund named "Deposit" is tagged automatically.
+- **Deposits by check:** mark the check photo as Security deposit, or categorize the bank deposit as **Security Deposits** and assign it to the student on Giving & Rent.
+- **Cash and other methods:** record them on the Security deposits page.
+- **Housing → Security deposits** shows who still owes a deposit, whose deposit is held, and after move-out, who needs a refund. Record the refund there, including any amount kept for damage.
+- **Accounting:** deposits are held for residents, so they're not counted as income or giving. Refund checks categorized **Security Deposits** aren't counted as expenses. Reports show deposits received, refunded and held.
+
 ### Deposited checks: who gave
 
 The bank statement only says "MOBILE DEPOSIT $350". Email a photo of the checks you're depositing with **deposit** or **checks** in the subject, or upload it under **Upload → Checks you deposited**.

@@ -3,17 +3,18 @@
 {% block title %}Giving & rent{% endblock %}
 {% block content %}
 <h1>Online giving &amp; rent</h1>
-<p class="small muted">If a resident paid rent but picked a giving fund (like General Fund), change <b>Counts as</b> to <b>Rent</b>. It's moved to Student Housing Rent in every report, and your choice is kept even if the payment is imported again.</p>
+<p class="small muted">If a resident paid rent but picked a giving fund (like General Fund), change <b>Counts as</b> to <b>Rent</b>; a new resident's security deposit, to <b>Security deposit</b>. It's moved to Student Housing Rent in every report, and your choice is kept even if the payment is imported again.</p>
 <div class="row" style="margin-bottom:12px">
   {{ month_picker(months, month, 'main.donations', {'kind': kind}) }}
   <a class="btn {{ '' if not kind else 'secondary' }}" href="{{ url_for('main.donations', month=month) }}">All</a>
   <a class="btn {{ '' if kind == 'gift' else 'secondary' }}" href="{{ url_for('main.donations', month=month, kind='gift') }}">Gifts</a>
   <a class="btn {{ '' if kind == 'rent' else 'secondary' }}" href="{{ url_for('main.donations', month=month, kind='rent') }}">Rent</a>
+  <a class="btn {{ '' if kind == 'deposit' else 'secondary' }}" href="{{ url_for('main.donations', month=month, kind='deposit') }}">Security deposits</a>
 </div>
 {% if deposits %}
-<h2 style="margin-top:6px">Rent deposited at the bank</h2>
+<h2 style="margin-top:6px">Rent and security deposits paid at the bank</h2>
 <div class="panel table-scroll">
-  <p class="small muted" style="margin-top:0">Bank deposits categorized <b>Student Housing Rent</b> (e.g. a rent check). Assign each to the student who paid, so it counts toward their rent on the Housing page. One deposit can be split between students.</p>
+  <p class="small muted" style="margin-top:0">Bank deposits categorized <b>Student Housing Rent</b> or <b>Security Deposits</b> (e.g. a check from a student). Assign each to the student who paid, so it counts toward their rent on the Housing page. One deposit can be split between students.</p>
   <table class="small">
     <thead><tr><th>Date</th><th>Deposit</th><th class="num">Amount</th><th>Counts for</th><th>Assign</th></tr></thead>
     <tbody>
@@ -24,7 +25,7 @@
       <td class="num">{{ d.tx.amount|money }}</td>
       <td>
         {% for c in d.checks %}<div>{{ c.payer or 'Unknown' }}: {{ c.amount|money }} <span class="muted">(check photo)</span></div>{% endfor %}
-        {% for a in d.assigned %}<div>{{ a.name }}: {{ a.amount|money }}
+        {% for a in d.assigned %}<div>{{ a.name }}: {{ a.amount|money }}{% if a.kind == 'deposit' %} <span class="muted">(security deposit)</span>{% endif %}
           <form method="post" action="{{ url_for('main.delete_rent_payment', pid=a.id) }}" class="inline">{{ csrf() }}<input type="hidden" name="back" value="{{ request.full_path }}"><button class="link small">remove</button></form></div>{% endfor %}
         {% if not d.checks and not d.assigned %}<span class="chip warn">not assigned</span>{% endif %}
       </td>
@@ -35,6 +36,7 @@
           {{ csrf() }}<input type="hidden" name="back" value="{{ request.full_path }}">
           <select name="resident_id" aria-label="Student">{% for r in residents %}<option value="{{ r.id }}">{{ r.name }} ({{ r.unit }}, {{ r.room }}){% if r.move_out %} · moved out{% endif %}</option>{% endfor %}</select>
           <input type="text" name="amount" value="{{ '%.2f'|format(d.remaining) }}" inputmode="decimal" style="width:80px;text-align:right" aria-label="Amount">
+          <select name="kind" aria-label="Counts as"><option value="rent" {{ 'selected' if d.tx.category != 'Security Deposits' }}>as rent</option><option value="deposit" {{ 'selected' if d.tx.category == 'Security Deposits' }}>as security deposit</option></select>
           <button class="secondary">Assign</button>
         </form>
         {% else %}<a href="{{ url_for('main.housing') }}">Add residents first</a>{% endif %}
@@ -47,12 +49,13 @@
 </div>
 <h2>Online payments</h2>
 {% endif %}
-{% set ns = namespace(g=0, f=0, n=0, gifts=0, gift_amt=0, rent=0, rent_amt=0) %}
+{% set ns = namespace(g=0, f=0, n=0, gifts=0, gift_amt=0, rent=0, rent_amt=0, dep=0, dep_amt=0) %}
 {% for d in rows %}{% set ns.g = ns.g + d.gross %}{% set ns.f = ns.f + d.fee %}{% set ns.n = ns.n + d.net %}
-  {% if d.kind == 'rent' %}{% set ns.rent = ns.rent + 1 %}{% set ns.rent_amt = ns.rent_amt + d.gross %}{% else %}{% set ns.gifts = ns.gifts + 1 %}{% set ns.gift_amt = ns.gift_amt + d.gross %}{% endif %}{% endfor %}
+  {% if d.kind == 'rent' %}{% set ns.rent = ns.rent + 1 %}{% set ns.rent_amt = ns.rent_amt + d.gross %}{% elif d.kind == 'deposit' %}{% set ns.dep = ns.dep + 1 %}{% set ns.dep_amt = ns.dep_amt + d.gross %}{% else %}{% set ns.gifts = ns.gifts + 1 %}{% set ns.gift_amt = ns.gift_amt + d.gross %}{% endif %}{% endfor %}
 <div class="stats">
   <div class="stat"><div class="label">Gifts</div><div class="value">{{ ns.gift_amt|money }}</div><div class="sub">{{ ns.gifts }} gift{{ 's' if ns.gifts != 1 }}</div></div>
   <div class="stat"><div class="label">Rent</div><div class="value">{{ ns.rent_amt|money }}</div><div class="sub">{{ ns.rent }} payment{{ 's' if ns.rent != 1 }}</div></div>
+  {% if ns.dep %}<div class="stat"><div class="label">Security deposits</div><div class="value">{{ ns.dep_amt|money }}</div><div class="sub">{{ ns.dep }} payment{{ 's' if ns.dep != 1 }} · held, not income</div></div>{% endif %}
   <div class="stat"><div class="label">Fees</div><div class="value">{{ ns.f|money }}</div></div>
   <div class="stat"><div class="label">Net</div><div class="value">{{ ns.n|money }}</div></div>
 </div>
@@ -68,6 +71,7 @@
         <select name="kind" onchange="this.form.submit()" aria-label="Counts as">
           <option value="gift" {{ 'selected' if d.kind == 'gift' }}>Gift</option>
           <option value="rent" {{ 'selected' if d.kind == 'rent' }}>Rent</option>
+          <option value="deposit" {{ 'selected' if d.kind == 'deposit' }}>Security deposit</option>
         </select>
         {% if d.kind_source == 'manual' %}<span class="chip" title="Changed by hand; the fund in the payment record says “{{ d.fund }}”">changed</span>
           <button class="link small" name="kind" value="auto" title="Go back to sorting by fund">undo</button>{% endif %}

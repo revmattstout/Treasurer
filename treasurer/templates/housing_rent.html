@@ -11,6 +11,7 @@
     <form method="get"><select name="month" onchange="this.form.submit()" aria-label="Month">
       {% for m in months %}<option value="{{ m }}" {{ 'selected' if m == month }}>{{ m|month_name }}</option>{% endfor %}</select></form>
     <a class="btn secondary" href="{{ url_for('main.housing', as_of=month ~ '-01') }}">Rooms</a>
+    <a class="btn secondary" href="{{ url_for('main.housing_deposits') }}">Security deposits</a>
   </div>
 </div>
 

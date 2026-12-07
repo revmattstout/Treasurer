@@ -78,8 +78,8 @@ def payments(conn, stays):
         if (c["payer"] or "").strip().lower() in names and c["date"] >= earliest:
             out.append({"date": c["date"], "amount": c["amount"], "how": "check"})
     ids = [s["id"] for s in stays]
-    for p in conn.execute(f"SELECT date, amount, note FROM rent_payments WHERE resident_id IN "
-                          f"({','.join('?' * len(ids))})", ids):
+    for p in conn.execute(f"SELECT date, amount, note FROM rent_payments WHERE COALESCE(kind,'rent')='rent' "
+                          f"AND resident_id IN ({','.join('?' * len(ids))})", ids):
         out.append({"date": p["date"], "amount": p["amount"], "how": p["note"] or "recorded by hand"})
     return sorted(out, key=lambda p: p["date"])
 
@@ -233,7 +233,7 @@ def rent_deposits(conn, start=None, end=None):
     """Bank deposits categorized Student Housing Rent, with how much of each is
     already accounted for (photographed rent checks, assignments to residents)."""
     from .db import RENT_CATEGORY
-    sql = "SELECT * FROM transactions WHERE category=? AND amount > 0"
+    sql = "SELECT * FROM transactions WHERE category IN (?, 'Security Deposits') AND amount > 0"
     params = [RENT_CATEGORY]
     if start:
         sql += " AND date >= ?"
@@ -243,10 +243,10 @@ def rent_deposits(conn, start=None, end=None):
         params.append(end)
     out = []
     for t in conn.execute(sql + " ORDER BY date DESC, id DESC", params).fetchall():
-        checks = conn.execute("SELECT payer, amount FROM checks WHERE transaction_id=? AND kind='rent' "
-                              "AND amount IS NOT NULL", (t["id"],)).fetchall()
+        checks = conn.execute("SELECT payer, amount, kind FROM checks WHERE transaction_id=? AND kind IN "
+                              "('rent','deposit') AND amount IS NOT NULL", (t["id"],)).fetchall()
         assigned = conn.execute(
-            "SELECT p.id, p.amount, r.name FROM rent_payments p JOIN residents r ON r.id = p.resident_id "
+            "SELECT p.id, p.amount, p.kind, r.name FROM rent_payments p JOIN residents r ON r.id = p.resident_id "
             "WHERE p.transaction_id=? ORDER BY p.id", (t["id"],)).fetchall()
         covered = round(sum(c["amount"] for c in checks) + sum(a["amount"] for a in assigned), 2)
         out.append({"tx": t, "checks": checks, "assigned": assigned,
@@ -254,16 +254,92 @@ def rent_deposits(conn, start=None, end=None):
     return out
 
 
-def assign_deposit(conn, tx_id, resident_id, amount=None):
-    """Count all or part of a rent deposit as a resident's rent payment."""
+def assign_deposit(conn, tx_id, resident_id, amount=None, kind=None):
+    """Count all or part of a bank deposit as a resident's rent payment or
+    security deposit (default: by the deposit's category)."""
     dep = next((d for d in rent_deposits(conn) if d["tx"]["id"] == tx_id), None)
     if dep is None:
-        raise ValueError("That deposit isn't categorized as Student Housing Rent.")
+        raise ValueError("That deposit isn't categorized as Student Housing Rent or Security Deposits.")
+    if kind not in ("rent", "deposit"):
+        kind = "deposit" if dep["tx"]["category"] == "Security Deposits" else "rent"
     amount = dep["remaining"] if amount is None else round(abs(amount), 2)
     if amount <= 0:
         raise ValueError("This deposit is already fully assigned.")
     if amount > dep["remaining"] + 0.005:
         raise ValueError(f"Only {dep['remaining']:,.2f} of this deposit is left to assign.")
-    conn.execute("INSERT INTO rent_payments(resident_id, date, amount, note, transaction_id) VALUES (?,?,?,?,?)",
-                 (resident_id, dep["tx"]["date"], amount, "bank deposit", tx_id))
+    conn.execute("INSERT INTO rent_payments(resident_id, date, amount, note, transaction_id, kind) "
+                 "VALUES (?,?,?,?,?,?)", (resident_id, dep["tx"]["date"], amount, "bank deposit", tx_id, kind))
     return amount
+
+
+# ---------------------------------------------------------------- security deposits
+
+def deposit_payments(conn, stays):
+    """Security deposit payments for a person: online payments counted as a
+    deposit, photographed deposit checks, and recorded/assigned deposits."""
+    names = _all_names(stays)
+    earliest = (date.fromisoformat(min(s["move_in"] for s in stays)) - timedelta(days=120)).isoformat()
+    out = []
+    for d in conn.execute("SELECT date, gross, donor FROM donations WHERE kind='deposit' AND date >= ?", (earliest,)):
+        if (d["donor"] or "").strip().lower() in names:
+            out.append({"date": d["date"], "amount": d["gross"], "how": "online"})
+    for c in conn.execute(
+            "SELECT c.amount, c.payer, COALESCE(t.date, b.received_date) AS date FROM checks c "
+            "JOIN check_batches b ON b.id = c.batch_id LEFT JOIN transactions t ON t.id = c.transaction_id "
+            "WHERE c.kind='deposit' AND c.amount IS NOT NULL"):
+        if (c["payer"] or "").strip().lower() in names and c["date"] >= earliest:
+            out.append({"date": c["date"], "amount": c["amount"], "how": "check"})
+    ids = [s["id"] for s in stays]
+    for p in conn.execute(f"SELECT date, amount, note FROM rent_payments WHERE kind='deposit' AND resident_id IN "
+                          f"({','.join('?' * len(ids))})", ids):
+        out.append({"date": p["date"], "amount": p["amount"], "how": p["note"] or "recorded by hand"})
+    return sorted(out, key=lambda p: p["date"])
+
+
+def deposit_status(conn, stays, today=None):
+    """Where a person's security deposit stands.
+
+    status: 'owed' | 'partial' | 'held' (living here, paid) | 'refund due'
+            (moved out, still held) | 'refunded' | 'none' (nothing owed or held)"""
+    today = today or date.today().isoformat()
+    last = stays[-1]
+    due = round(last["deposit_due"] or 0.0, 2)
+    pays = deposit_payments(conn, stays)
+    prepaid = any(s["deposit_prepaid"] for s in stays)
+    paid = round(sum(p["amount"] for p in pays) + (due if prepaid else 0.0), 2)
+    refunded = round(sum(s["deposit_refund_amount"] or 0 for s in stays if s["deposit_refund_date"]), 2)
+    refund_date = max((s["deposit_refund_date"] for s in stays if s["deposit_refund_date"]), default=None)
+    moved_out = all(s["move_out"] and s["move_out"] < today for s in stays)
+    held = round(paid - refunded, 2) if not refund_date else 0.0
+    if refund_date:
+        status = "refunded"
+    elif moved_out:
+        status = "refund due" if paid > 0.004 else ("none" if due <= 0.004 else "never paid")
+    elif due <= 0.004:
+        status = "held" if paid > 0.004 else "none"
+    elif paid >= due - 0.004:
+        status = "held"
+    elif paid > 0.004:
+        status = "partial"
+    else:
+        status = "owed"
+    return {"name": last["name"], "resident_id": last["id"], "unit": last["unit"], "room": last["room"],
+            "move_in": min(s["move_in"] for s in stays), "move_out": last["move_out"] if moved_out else None,
+            "due": due, "paid": paid, "prepaid": prepaid, "payments": pays, "held": held,
+            "refunded": refunded, "refund_date": refund_date,
+            "kept": round(paid - refunded, 2) if refund_date else 0.0,
+            "refund_note": last["deposit_refund_note"], "status": status}
+
+
+def deposits_overview(conn, today=None):
+    rows = [deposit_status(conn, stays, today) for stays in people(conn).values()]
+    order = {"refund due": 0, "owed": 1, "partial": 2, "held": 3, "never paid": 4, "refunded": 5, "none": 6}
+    rows.sort(key=lambda r: (order.get(r["status"], 9), r["unit"], r["room"]))
+    return {
+        "rows": rows,
+        "owed": [r for r in rows if r["status"] in ("owed", "partial")],
+        "refunds_due": [r for r in rows if r["status"] == "refund due"],
+        "held_total": round(sum(r["held"] for r in rows), 2),
+        "held_count": sum(1 for r in rows if r["held"] > 0.004),
+        "refund_due_total": round(sum(r["held"] for r in rows if r["status"] == "refund due"), 2),
+    }

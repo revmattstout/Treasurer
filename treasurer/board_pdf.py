@@ -241,7 +241,9 @@ def _build(conn, month, org, logo_path, scale, narrative_chars, combine_funds, p
         housing += [("Rooms filled", f"{hs['occupied']} of {hs['rooms']}"),
                     ("Rent expected this month", money(hs["expected"])),
                     ("Residents paid up", f"{hs['paid_count']} of {hs['occupied']}"),
-                    ("Residents behind · owed", f"{hs['behind_count']} · {money(hs['owed'])}")]
+                    ("Residents behind · owed", f"{hs['behind_count']} · {money(hs['owed'])}"),
+                    ("Security deposits held", money(hs["deposits_held"])),
+                    ("Deposit refunds due", str(hs["deposit_refunds_due"]))]
     else:
         housing.append(("Residents who paid", str(len(rent["by_payer"]))))
     controls = [("Withdrawals with a receipt", f"{rc['receipted_count']} of {rc['expense_count']}"),
@@ -263,7 +265,8 @@ def _build(conn, month, org, logo_path, scale, narrative_chars, combine_funds, p
     story.append(Paragraph(
         "Cash basis. Online gifts are counted from giving-platform records at their gross amount; platform payouts "
         "deposited in the bank are not counted again. Gifts by check are included in “Donations - Cash &amp; "
-        "Check”; rent paid online or by check in “Student Housing Rent”. Individual donors, residents and "
+        "Check”; rent paid online or by check in “Student Housing Rent”. Security deposits are held for residents "
+        "and refunded at move-out, so they are not income. Individual donors, residents and "
         "transactions are available from the treasurer.", st_small))
 
     counter = _PageCounter()

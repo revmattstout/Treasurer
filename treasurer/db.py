@@ -54,7 +54,7 @@ CREATE TABLE IF NOT EXISTS donations (
     fund TEXT,
     method TEXT,
     platform TEXT,
-    kind TEXT NOT NULL DEFAULT 'gift',   -- gift | rent (student housing payments)
+    kind TEXT NOT NULL DEFAULT 'gift',   -- gift | rent | deposit (refundable security deposit)
     kind_source TEXT,                    -- NULL = from the fund name; 'manual' = set by hand
     import_id INTEGER REFERENCES imports(id),
     fingerprint TEXT NOT NULL UNIQUE
@@ -161,6 +161,11 @@ CREATE TABLE IF NOT EXISTS residents (
     move_out TEXT,                   -- last night in the room; NULL = still there
     other_names TEXT,                -- other names their rent is paid under (a parent), comma-separated
     opening_balance REAL,            -- owed (+) or paid ahead (-) when rent tracking started
+    deposit_due REAL,                -- security deposit owed (a month's rent at move-in)
+    deposit_prepaid INTEGER NOT NULL DEFAULT 0,  -- 1 = paid before it was tracked in the app
+    deposit_refund_date TEXT,        -- when the deposit was refunded (after move-out)
+    deposit_refund_amount REAL,      -- amount refunded (less than held if some was kept)
+    deposit_refund_note TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -170,6 +175,7 @@ CREATE TABLE IF NOT EXISTS rent_payments (
     date TEXT NOT NULL,
     amount REAL NOT NULL,
     note TEXT,                       -- e.g. "cash", "Venmo", "bank deposit"
+    kind TEXT NOT NULL DEFAULT 'rent',   -- rent | deposit (security deposit)
     -- set when this is (part of) a bank deposit categorized Student Housing Rent
     transaction_id INTEGER REFERENCES transactions(id) ON DELETE CASCADE
 );
@@ -192,6 +198,8 @@ DEFAULT_CATEGORIES = [
     ("Other Income", "income", None),
     # Online giving payouts (the gifts themselves come from giving records)
     ("Online Giving Payout", "payout", None),
+    # Security deposits are held for residents and refunded: not income or expense
+    ("Security Deposits", "deposit", None),
     # Transfers between our own accounts
     ("Transfer", "transfer", None),
     # Expenses
@@ -273,6 +281,8 @@ DEFAULT_SETTINGS = {
     # Funds in the online payment records (e.g. Planning Center) that are
     # student housing rent rather than gifts. Comma-separated, whole words.
     "rent_funds": "Rent",
+    # Funds that are refundable security deposits (checked before rent)
+    "deposit_funds": "Deposit",
     "report_schedule_enabled": "1",
     "report_send_hour": "8",
 }
@@ -333,11 +343,30 @@ def init_db(conn):
         # Payroll has no receipts (pay stubs live with the payroll service)
         conn.execute("UPDATE categories SET receipt_required=0 WHERE name='Staff & Payroll'")
         set_setting(conn, "receipt_defaults_v1", "1")
-    if "opening_balance" not in {r[1] for r in conn.execute("PRAGMA table_info(residents)")}:
+    rcols = {r[1] for r in conn.execute("PRAGMA table_info(residents)")}
+    if "opening_balance" not in rcols:
         conn.execute("ALTER TABLE residents ADD COLUMN opening_balance REAL")
+    for col, typ in (("deposit_due", "REAL"), ("deposit_prepaid", "INTEGER NOT NULL DEFAULT 0"),
+                     ("deposit_refund_date", "TEXT"), ("deposit_refund_amount", "REAL"),
+                     ("deposit_refund_note", "TEXT")):
+        if col not in rcols:
+            conn.execute(f"ALTER TABLE residents ADD COLUMN {col} {typ}")
+    if not get_setting(conn, "deposits_v1"):
+        # Current residents when deposit tracking began have all paid theirs; residents
+        # who had already moved out are settled, so nothing is tracked for them.
+        import datetime as _dt
+        today = _dt.date.today().isoformat()
+        conn.execute("UPDATE residents SET deposit_prepaid=1, deposit_due=COALESCE(deposit_due, "
+                     "(SELECT rent FROM rooms WHERE rooms.id = residents.room_id)) "
+                     "WHERE move_out IS NULL OR move_out >= ?", (today,))
+        conn.execute("UPDATE residents SET deposit_due=0 WHERE move_out IS NOT NULL AND move_out < ?", (today,))
+        set_setting(conn, "deposits_v1", "1")
+    conn.execute("INSERT OR IGNORE INTO categories(name, kind) VALUES ('Security Deposits', 'deposit')")
     if "transaction_id" not in {r[1] for r in conn.execute("PRAGMA table_info(rent_payments)")}:
         conn.execute("ALTER TABLE rent_payments ADD COLUMN transaction_id INTEGER "
                      "REFERENCES transactions(id) ON DELETE CASCADE")
+    if "kind" not in {r[1] for r in conn.execute("PRAGMA table_info(rent_payments)")}:
+        conn.execute("ALTER TABLE rent_payments ADD COLUMN kind TEXT NOT NULL DEFAULT 'rent'")
     conn.commit()
 
 
@@ -375,13 +404,24 @@ def is_rent_fund(fund, patterns):
                for p in patterns)
 
 
+def deposit_patterns(conn):
+    raw = get_setting(conn, "deposit_funds", "Deposit") or ""
+    return [p.strip() for p in raw.split(",") if p.strip()]
+
+
+def fund_kind(fund, rent_pats, deposit_pats):
+    """gift | rent | deposit for an online payment, from its fund name."""
+    if is_rent_fund(fund, deposit_pats):
+        return "deposit"
+    return "rent" if is_rent_fund(fund, rent_pats) else "gift"
+
+
 def reclassify_rent(conn):
-    """Re-mark online payments as rent or gift from their fund name. Payments
-    changed by hand on the Giving & Rent page keep what was chosen."""
-    pats = rent_patterns(conn)
+    """Re-mark online payments as gift, rent or security deposit from their fund
+    name. Payments changed by hand on the Giving & Rent page keep what was chosen."""
+    rp, dp = rent_patterns(conn), deposit_patterns(conn)
     for r in conn.execute("SELECT id, fund FROM donations WHERE kind_source IS NULL").fetchall():
-        conn.execute("UPDATE donations SET kind=? WHERE id=?",
-                     ("rent" if is_rent_fund(r["fund"], pats) else "gift", r["id"]))
+        conn.execute("UPDATE donations SET kind=? WHERE id=?", (fund_kind(r["fund"], rp, dp), r["id"]))
 
 
 def get_setting(conn, key, default=None):
