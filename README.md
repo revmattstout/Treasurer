@@ -152,6 +152,24 @@ Instead of uploading statements, link the bank through **SimpleFIN Bridge** (abo
 - **Disconnecting** keeps already-imported transactions. Also remove the app connection on SimpleFIN Bridge to stop access entirely.
 - **Security:** the connection is stored encrypted with the app's `SECRET_KEY`. On Render that key is generated once and kept; if it ever changes, connect again with a new setup token.
 
+## Connecting Planning Center (automatic gifts and rent)
+
+Instead of uploading giving exports, connect Planning Center Giving. The app only reads from Planning Center.
+
+1. Sign in to Planning Center as someone with Giving administrator access, and go to api.planningcenteronline.com/oauth/applications.
+2. Under **Personal Access Tokens**, click **New Personal Access Token**, name it "Wesley Treasurer", and include Giving.
+3. In the app, open **Settings → Planning Center connection** and paste the Application ID and Secret.
+4. Click **Sync now**.
+
+**How payments come in:**
+
+- **Schedule:** gifts and rent sync about every 6 hours (`PCO_SYNC_HOURS`).
+- **One line per fund:** each gift comes in with the donor's name, fund, amount and fee. A gift split across funds becomes one line per fund.
+- **ACH gifts** appear once they clear. Refunded or failed gifts are removed.
+- **No duplicates:** gifts already uploaded from an export are recognized and not added twice.
+- **Rent and deposits:** payments to funds named "Rent" or "Deposit" are counted as rent or security deposits. Rent paid to General is marked **resident** on Giving & Rent, so you can switch it to Rent. Those choices are kept on later syncs.
+- **Security:** the token is stored encrypted with the app's `SECRET_KEY`. You can also set it with the `PCO_APP_ID` and `PCO_SECRET` environment variables.
+
 ## Emailing files in
 
 You can email attachments to a dedicated inbox, and the app imports them the same way as uploads.

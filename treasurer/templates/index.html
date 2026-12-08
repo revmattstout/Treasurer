@@ -10,6 +10,7 @@
   <details class="small"><summary>Which deposits</summary>{% for t in suspects %}<div>{{ t.date }} · {{ t.description }} · {{ t.amount|money }} · {{ t.category or 'Uncategorized' }}</div>{% endfor %}</details></div>{% endif %}
 {% if deposits.refunds_due %}<div class="callout"><b>{{ deposits.refunds_due|length }} security deposit refund{{ 's' if deposits.refunds_due|length != 1 }} due</b> to residents who moved out ({{ deposits.refund_due_total|money }}). <a href="{{ url_for('main.housing_deposits') }}">Security deposits</a></div>{% endif %}
 {% if deposits.owed %}<div class="callout"><b>{{ deposits.owed|length }} resident{{ 's' if deposits.owed|length != 1 }} still owe{{ 's' if deposits.owed|length == 1 }} a security deposit.</b> <a href="{{ url_for('main.housing_deposits') }}">Security deposits</a></div>{% endif %}
+{% if pco_error %}<div class="callout"><b>Planning Center connection needs attention:</b> {{ pco_error }} <a href="{{ url_for('main.planning_center_page') }}">Open Planning Center connection</a></div>{% endif %}
 {% if bank_error %}<div class="callout"><b>Bank connection needs attention:</b> {{ bank_error }} <a href="{{ url_for('main.bank') }}">Open bank connection</a></div>{% endif %}
 
 {% if not months %}

@@ -182,6 +182,12 @@ CREATE TABLE IF NOT EXISTS rent_payments (
     transaction_id INTEGER REFERENCES transactions(id) ON DELETE CASCADE
 );
 
+-- Donor names from Planning Center person records (looked up once each)
+CREATE TABLE IF NOT EXISTS pco_people (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS narratives (
     month TEXT PRIMARY KEY,
     text TEXT NOT NULL,

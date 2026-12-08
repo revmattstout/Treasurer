@@ -64,7 +64,7 @@
   <thead><tr><th>Date</th><th>Donor</th><th>Fund</th><th>Counts as</th><th class="hide-sm">Method</th><th class="num">Gross</th><th class="num">Fee</th><th class="num">Net</th></tr></thead>
   <tbody>
   {% for d in rows %}
-  <tr><td>{{ d.date }}</td><td>{{ d.donor }}</td><td>{{ d.fund }}</td>
+  <tr><td>{{ d.date }}</td><td>{{ d.donor }}{% if d.kind == 'gift' and (d.donor or '')|lower|trim in resident_names %} <span class="chip warn" title="This name belongs to a resident. If this was rent, change Counts as to Rent.">resident</span>{% endif %}</td><td>{{ d.fund }}</td>
     <td>
       <form method="post" action="{{ url_for('main.set_donation_kind', don_id=d.id) }}" class="row" style="gap:6px">
         {{ csrf() }}<input type="hidden" name="back" value="{{ request.full_path }}">

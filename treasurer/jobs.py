@@ -29,7 +29,7 @@ def run_forever():
     log.info("Background jobs started (email every %s s, report check every %s s)",
              email_every, REPORT_CHECK_SECONDS)
     time.sleep(STARTUP_DELAY_SECONDS)
-    next_email = next_report = next_bank = 0.0
+    next_email = next_report = next_bank = next_pco = 0.0
     while True:
         now = time.monotonic()
         if email_every and mailbox.config_status()["configured"] and now >= next_email:
@@ -63,6 +63,16 @@ def run_forever():
                 log.warning("Bank sync failed: %s", e)
             except Exception:
                 log.exception("Bank sync crashed")
+            finally:
+                conn.close()
+        if now >= next_pco:
+            next_pco = now + 30 * 60
+            conn = connect(app.config["DATABASE"])
+            try:
+                from . import planning_center
+                planning_center.run_if_due(conn, app.secret_key, log.info)
+            except Exception:
+                log.exception("Planning Center sync crashed")
             finally:
                 conn.close()
         if mailer.configured() and now >= next_report:

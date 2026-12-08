@@ -101,6 +101,7 @@ def index():
     }
     imports = conn.execute("SELECT * FROM imports ORDER BY id DESC LIMIT 8").fetchall()
     bank_error = get_setting(conn, "simplefin_last_error") if get_setting(conn, "simplefin_access") else None
+    pco_error = get_setting(conn, "pco_last_error") if get_setting(conn, "pco_credentials") else None
     from .reports import payout_suspects
     suspects = payout_suspects(conn)
     from .dedupe import find_pairs, giving_duplicates
@@ -109,7 +110,7 @@ def index():
     from .housing import deposits_overview
     deposits = deposits_overview(conn)
     return render_template("index.html", months=months, latest=latest, counts=counts, imports=imports,
-                           bank_error=bank_error, rent_now=rent_now, deposits=deposits, suspects=suspects,
+                           bank_error=bank_error, pco_error=pco_error, rent_now=rent_now, deposits=deposits, suspects=suspects,
                            duplicate_count=len(find_pairs(conn)) + sum(len(g["remove"]) for g in giving_duplicates(conn)))
 
 
@@ -480,8 +481,14 @@ def donations():
     deposits = rent_deposits(conn, lo, hi) if kind != "gift" else []
     residents = conn.execute("SELECT r.id, r.name, rm.unit, rm.room, r.move_out FROM residents r "
                              "JOIN rooms rm ON rm.id = r.room_id ORDER BY r.move_out IS NOT NULL, r.name").fetchall()
+    # Names that belong to residents (or someone who pays for them): a "gift" from
+    # one of these is often rent paid to the General fund
+    resident_names = set()
+    for r in conn.execute("SELECT name, other_names FROM residents"):
+        resident_names.add(r["name"].strip().lower())
+        resident_names |= {n.strip().lower() for n in (r["other_names"] or "").split(",") if n.strip()}
     return render_template("donations.html", rows=rows, months=available_months(conn), month=month, kind=kind,
-                           deposits=deposits, residents=residents)
+                           deposits=deposits, residents=residents, resident_names=resident_names)
 
 
 @bp.route("/rent-deposits/<int:tx_id>/assign", methods=["POST"])
@@ -995,6 +1002,49 @@ def bank():
                            last_sync=get_setting(conn, "simplefin_last_sync"),
                            last_error=get_setting(conn, "simplefin_last_error"),
                            every=simplefin.SYNC_EVERY_HOURS)
+
+
+# ---------------------------------------------------------------- Planning Center connection
+
+@bp.route("/planning-center", methods=["GET", "POST"])
+def planning_center_page():
+    from . import planning_center as pco
+    conn = get_db()
+    if request.method == "POST":
+        action = request.form.get("action")
+        try:
+            if action == "connect":
+                pco.connect(conn, current_app.secret_key, request.form.get("app_id"), request.form.get("secret"))
+                start = request.form.get("start")
+                set_setting(conn, "pco_start_date", parse_date(start) if start else "")
+                conn.commit()
+                flash("Connected to Planning Center. Click Sync now to bring in gifts and rent (the first sync can "
+                      "take a few minutes while donor names are looked up).", "success")
+            elif action == "sync":
+                flash(pco.sync(conn, current_app.secret_key)["message"], "success")
+            elif action == "start":
+                v = request.form.get("start")
+                set_setting(conn, "pco_start_date", parse_date(v) if v else "")
+                set_setting(conn, "pco_synced_through", "")  # re-read from the new start date
+                conn.commit()
+                flash("Start date saved. The next sync reads from that date (payments already on file are skipped).",
+                      "success")
+            elif action == "disconnect":
+                pco.disconnect(conn)
+                flash("Disconnected from Planning Center. Payments already imported are kept. You can also delete "
+                      "the personal access token in Planning Center.", "success")
+        except pco.PCOError as e:
+            set_setting(conn, "pco_last_error", str(e))
+            conn.commit()
+            flash(str(e), "error")
+        except ValueError as e:
+            flash(str(e), "error")
+        return redirect(url_for("main.planning_center_page"))
+    return render_template("planning_center.html", connected=pco.connected(conn),
+                           last_sync=get_setting(conn, "pco_last_sync"), last_error=get_setting(conn, "pco_last_error"),
+                           start=get_setting(conn, "pco_start_date") or pco.default_start(conn),
+                           every=pco.SYNC_EVERY_HOURS,
+                           count=conn.execute("SELECT COUNT(*) FROM donations WHERE fingerprint LIKE 'pco:%'").fetchone()[0])
 
 
 # ---------------------------------------------------------------- settings

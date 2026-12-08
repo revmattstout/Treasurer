@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% from "_macros.html" import csrf with context %}
+{% block title %}Planning Center connection{% endblock %}
+{% block content %}
+<h1>Planning Center connection</h1>
+
+{% if not connected %}
+<div class="panel">
+  <p style="margin-top:0">Connect Planning Center Giving and online gifts and rent arrive automatically, every few hours, with no exports to upload. The app only <b>reads</b> from Planning Center.</p>
+  <ol>
+    <li>Signed in to Planning Center as someone with <b>Giving administrator</b> access, go to <a href="https://api.planningcenteronline.com/oauth/applications" target="_blank" rel="noopener">api.planningcenteronline.com/oauth/applications</a>.</li>
+    <li>Under <b>Personal Access Tokens</b>, click <b>New Personal Access Token</b>, name it “Wesley Treasurer”, and make sure <b>Giving</b> is included.</li>
+    <li>Planning Center shows an <b>Application ID</b> and a <b>Secret</b>. Paste both here. (The secret is shown only once.)</li>
+  </ol>
+  <form method="post" class="field" style="max-width:520px">
+    {{ csrf() }}<input type="hidden" name="action" value="connect">
+    <label>Application ID</label><input type="text" name="app_id" autocomplete="off" required>
+    <label>Secret</label><input type="password" name="secret" autocomplete="off" required>
+    <label>Bring in payments received from</label><input type="date" name="start" value="{{ start }}">
+    <span class="small muted">Payments already on file from uploaded exports are recognized and not added twice.</span>
+    <button>Connect Planning Center</button>
+  </form>
+</div>
+{% else %}
+<div class="panel">
+  <div class="row" style="justify-content:space-between">
+    <div><span class="chip ok">✓ Connected</span>
+      <span class="small muted">Syncs about every {{ every|int }} hours · last sync: {{ last_sync or 'not yet' }} · {{ count }} payments from Planning Center</span></div>
+    <form method="post" class="inline">{{ csrf() }}<input type="hidden" name="action" value="sync"><button>Sync now</button></form>
+  </div>
+  {% if last_error %}<div class="callout" style="margin-bottom:0"><b>Needs attention:</b> {{ last_error }}</div>{% endif %}
+</div>
+
+<div class="panel">
+  <h3 style="margin-top:0">How payments come in</h3>
+  <ul class="small">
+    <li>Each gift is imported with the donor's name, fund, amount and Planning Center's fee. A gift split across funds becomes one line per fund.</li>
+    <li>ACH payments appear once they've cleared (they show as pending in Planning Center for a few days). Refunded or failed payments are removed.</li>
+    <li>Payments to a fund named “Rent” count as rent, and to a “Deposit” fund as security deposits. Anything else counts as a gift; switch it on <a href="{{ url_for('main.donations') }}">Giving &amp; Rent</a> if it was really rent. Residents' payments are marked “resident” there to make that easy.</li>
+    <li>Your choices on Giving &amp; Rent are kept when the payment syncs again.</li>
+  </ul>
+  <form method="post" class="row small">{{ csrf() }}<input type="hidden" name="action" value="start">
+    <label for="start">Read payments received from</label><input type="date" id="start" name="start" value="{{ start }}">
+    <button class="secondary">Save and re-read</button></form>
+</div>
+
+<details class="panel">
+  <summary>Disconnect</summary>
+  <p class="small">Stops automatic imports and deletes the saved token from this app. Payments already imported are kept. You can also delete the token in Planning Center.</p>
+  <form method="post" onsubmit="return confirm('Disconnect Planning Center?')">{{ csrf() }}<input type="hidden" name="action" value="disconnect"><button class="danger">Disconnect</button></form>
+</details>
+{% endif %}
+{% endblock %}

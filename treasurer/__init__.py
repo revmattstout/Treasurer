@@ -114,6 +114,8 @@ def create_app(test_config=None):
         from .simplefin import start_sync_thread
         start_poller(app)
         start_sync_thread(app)
+        from .planning_center import start_sync_thread as start_pco_thread
+        start_pco_thread(app)
         if mailer_configured():
             start_scheduler(app)
 
