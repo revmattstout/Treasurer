@@ -221,6 +221,9 @@ DEFAULT_CATEGORIES = [
     ("Other Expense", "expense", None),
 ]
 
+PLANNING_CENTER_PAYOUT_RULES = [(p, "Online Giving Payout") for p in
+                                ("PLANNINGCENTER", "PLANNING CTR", "PLANNING CNTR", "PCO PAYMENTS", "PCO GIVING")]
+
 DEFAULT_RULES = [
     # Giving platforms: deposits from these are payouts of online gifts
     ("TITHE.LY", "Online Giving Payout"), ("TITHELY", "Online Giving Payout"),
@@ -228,6 +231,9 @@ DEFAULT_RULES = [
     ("VANCO", "Online Giving Payout"), ("PLANNING CENTER", "Online Giving Payout"),
     ("ONEREALM", "Online Giving Payout"), ("SUBSPLASH", "Online Giving Payout"),
     ("PAYPAL TRANSFER", "Online Giving Payout"), ("STRIPE", "Online Giving Payout"),
+    # Planning Center Payments (replaced direct Stripe payouts in Dec 2026);
+    # banks often shorten the name
+    *PLANNING_CENTER_PAYOUT_RULES,
     # Expenses
     ("GEORGIA POWER", "Facilities & Utilities"), ("CITY OF VALDOSTA", "Facilities & Utilities"),
     ("SPECTRUM", "Facilities & Utilities"), ("AT&T", "Facilities & Utilities"),
@@ -246,6 +252,9 @@ DEFAULT_RULES = [
     ("MICROSOFT", "Software & Subscriptions"), ("ZOOM", "Software & Subscriptions"),
     ("CANVA", "Software & Subscriptions"), ("SPOTIFY", "Software & Subscriptions"),
     ("PLANNING CENTER ONLINE", "Software & Subscriptions"),
+    # Planning Center's own charges (money going out); deposits from Planning
+    # Center are payouts (rules only fire in the matching direction)
+    ("PLANNING CENTER", "Software & Subscriptions"),
     ("CHURCH MUTUAL", "Insurance"), ("BROTHERHOOD MUTUAL", "Insurance"),
     ("GUSTO", "Staff & Payroll"), ("ADP", "Staff & Payroll"), ("PAYCHEX", "Staff & Payroll"),
     ("PAYROLL", "Staff & Payroll"),
@@ -376,6 +385,19 @@ def init_db(conn):
     if not get_setting(conn, "payout_rules_first_v1"):
         _payout_rules_first(conn)
         set_setting(conn, "payout_rules_first_v1", "1")
+    if not get_setting(conn, "planning_center_rules_v1"):
+        # Existing sites: add the Planning Center Payments rules, then file any
+        # uncategorized deposits and charges they match
+        have = {(r[0].upper(), r[1]) for r in conn.execute("SELECT pattern, category FROM rules")}
+        for pattern, cat in PLANNING_CENTER_PAYOUT_RULES + [("PLANNING CENTER", "Software & Subscriptions")]:
+            if (pattern, cat) not in have:
+                conn.execute("INSERT INTO rules(pattern, category, priority) VALUES (?,?,?)",
+                             (pattern, cat, PAYOUT_RULE_PRIORITY if cat == "Online Giving Payout"
+                              else 100 - min(len(pattern), 50)))
+        set_setting(conn, "planning_center_rules_v1", "1")
+        from .categorize import apply_rules
+        conn.commit()
+        apply_rules(conn)
     if "transaction_id" not in {r[1] for r in conn.execute("PRAGMA table_info(rent_payments)")}:
         conn.execute("ALTER TABLE rent_payments ADD COLUMN transaction_id INTEGER "
                      "REFERENCES transactions(id) ON DELETE CASCADE")
