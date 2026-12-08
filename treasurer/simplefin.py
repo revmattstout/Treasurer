@@ -232,8 +232,14 @@ def _recompute_balances(conn, label, current_balance, balance_date):
         bal -= r["amount"]
 
 
-def sync(conn, secret, now=None):
-    """Fetch new transactions for every enabled account. Returns a summary dict."""
+STALE_AFTER_DAYS = 3   # bank data older than this means SimpleFIN isn't getting updates
+
+
+def sync(conn, secret, now=None, lookback_days=None):
+    """Fetch new transactions for every enabled account. Returns a summary dict.
+
+    lookback_days re-reads that many days for every account (transactions
+    already on file are recognized and skipped)."""
     from .services import store_bank_records
     url = access_url(conn, secret)
     if not url:
@@ -244,12 +250,15 @@ def sync(conn, secret, now=None):
     now = now or datetime.now(timezone.utc)
     starts = []
     for a in accounts.values():
-        if a["last_synced"]:
+        if lookback_days:
+            starts.append(now.date() - timedelta(days=lookback_days))
+        elif a["last_synced"]:
             starts.append(date.fromisoformat(a["last_synced"]) - timedelta(days=OVERLAP_DAYS))
         else:
             starts.append(_first_start(conn, a["label"] or a["name"], a["start_date"]))
     start = min(starts)
     records, errors, seen_accounts = [], [], {}
+    returned, newest = {}, {}   # per account: transactions SimpleFIN sent, newest posted date
     chunk_start = datetime.combine(start, datetime.min.time(), tzinfo=timezone.utc)
     while chunk_start < now:
         chunk_end = min(chunk_start + timedelta(days=MAX_DAYS_PER_REQUEST), now)
@@ -262,8 +271,12 @@ def sync(conn, secret, now=None):
             seen_accounts[a["id"]] = a
             acct = accounts[a["id"]]
             label = acct["label"] or acct["name"]
-            first_day = (date.fromisoformat(acct["last_synced"]) - timedelta(days=OVERLAP_DAYS)).isoformat() \
-                if acct["last_synced"] else _first_start(conn, label, acct["start_date"]).isoformat()
+            if lookback_days:
+                first_day = (now.date() - timedelta(days=lookback_days)).isoformat()
+            elif acct["last_synced"]:
+                first_day = (date.fromisoformat(acct["last_synced"]) - timedelta(days=OVERLAP_DAYS)).isoformat()
+            else:
+                first_day = _first_start(conn, label, acct["start_date"]).isoformat()
             for t in a.get("transactions") or []:
                 if t.get("pending"):
                     continue
@@ -271,6 +284,8 @@ def sync(conn, secret, now=None):
                 if amt is None or not t.get("posted"):
                     continue
                 d = _day(t["posted"])
+                returned[a["id"]] = returned.get(a["id"], 0) + 1
+                newest[a["id"]] = max(newest.get(a["id"], d), d)
                 if d < first_day:
                     continue
                 desc = " ".join(str(t.get("description") or t.get("payee") or "").split()) or "(no description)"
@@ -292,6 +307,24 @@ def sync(conn, secret, now=None):
         conn.execute("UPDATE simplefin_accounts SET last_synced=? WHERE id=?", (today, acct_id))
         _recompute_balances(conn, acct["label"] or acct["name"], _num(a.get("balance")),
                             _day(a["balance-date"]) if a.get("balance-date") else None)
+    # Is SimpleFIN still getting fresh data from the bank? Bridge updates an
+    # account's balance date each time it hears from the bank; if that (and the
+    # newest transaction) is days old, the bank connection on SimpleFIN's side
+    # has stalled, usually because the bank wants the user to sign in again.
+    details = []
+    for acct_id, a in seen_accounts.items():
+        name = accounts[acct_id]["label"] or accounts[acct_id]["name"]
+        bal_date = _day(a["balance-date"]) if a.get("balance-date") else None
+        fresh = max(x for x in (bal_date, newest.get(acct_id)) if x) if (bal_date or newest.get(acct_id)) else None
+        conn.execute("UPDATE simplefin_accounts SET newest_txn=?, returned_count=? WHERE id=?",
+                     (newest.get(acct_id), returned.get(acct_id, 0), acct_id))
+        details.append(f"{name}: {returned.get(acct_id, 0)} returned, newest {newest.get(acct_id) or 'none'}, "
+                       f"bank data as of {bal_date or 'unknown'}")
+        if fresh and (now.date() - date.fromisoformat(fresh)).days > STALE_AFTER_DAYS:
+            errors.append(f"No new data from the bank for “{name}” since "
+                          f"{date.fromisoformat(fresh).strftime('%B ') + str(date.fromisoformat(fresh).day)}. SimpleFIN isn't getting updates: sign in "
+                          "to SimpleFIN Bridge and check the bank connection (it usually needs you to log in to "
+                          "the bank again), then click Sync now.")
     missing = [accounts[i]["label"] or accounts[i]["name"] for i in accounts if i not in seen_accounts]
     if missing:
         errors.append("SimpleFIN didn't return: " + ", ".join(missing))
@@ -307,7 +340,8 @@ def sync(conn, secret, now=None):
         msg += f", {result['checks_matched']} checks matched"
     if result.get("duplicates"):
         msg += f", {result['duplicates']} already on an uploaded statement (merged)"
-    return {**result, "accounts": len(seen_accounts), "errors": errors, "message": msg + "."}
+    return {**result, "accounts": len(seen_accounts), "errors": errors, "message": msg + ".",
+            "details": details}
 
 
 def due(conn, now=None):

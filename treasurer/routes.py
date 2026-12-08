@@ -960,8 +960,8 @@ def bank():
                                  (1 if request.form.get(f"enabled_{key}") else 0, new_label, start, key))
                 conn.commit()
                 flash("Account settings saved.", "success")
-            elif action == "sync":
-                r = simplefin.sync(conn, secret)
+            elif action in ("sync", "resync"):
+                r = simplefin.sync(conn, secret, lookback_days=45 if action == "resync" else None)
                 flash(r["message"], "success")
                 for e in r["errors"]:
                     flash(f"SimpleFIN: {e}", "error")

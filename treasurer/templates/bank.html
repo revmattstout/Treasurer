@@ -25,7 +25,10 @@
   <div class="row" style="justify-content:space-between">
     <div><span class="chip ok">✓ Connected</span>
       <span class="small muted">Syncs about every {{ every|int }} hours · last sync: {{ last_sync or 'not yet' }}</span></div>
-    <form method="post" class="inline">{{ csrf() }}<input type="hidden" name="action" value="sync"><button>Sync now</button></form>
+    <div class="row" style="gap:6px">
+      <form method="post" class="inline">{{ csrf() }}<input type="hidden" name="action" value="sync"><button>Sync now</button></form>
+      <form method="post" class="inline" title="Read the last 45 days again; transactions already on file are skipped">{{ csrf() }}<input type="hidden" name="action" value="resync"><button class="secondary">Re-download last 45 days</button></form>
+    </div>
   </div>
   {% if last_error %}<div class="callout" style="margin-bottom:0"><b>Needs attention:</b> {{ last_error }}
     <div class="small">If the bank asks you to sign in again, do that on the SimpleFIN Bridge website. If the connection was cancelled, disconnect below and connect with a new setup token.</div></div>{% endif %}
@@ -36,7 +39,7 @@
   {{ csrf() }}<input type="hidden" name="action" value="accounts">
   <datalist id="labels">{% for l in labels %}<option value="{{ l }}">{% endfor %}</datalist>
   <table>
-    <thead><tr><th>Import</th><th>Bank account</th><th class="num">Balance</th><th>Name in reports</th><th>Import from</th><th>Last synced</th></tr></thead>
+    <thead><tr><th>Import</th><th>Bank account</th><th class="num">Balance</th><th>Name in reports</th><th>Import from</th><th>Last synced</th><th>Bank data</th></tr></thead>
     <tbody>
     {% for a in accounts %}
     <tr>
@@ -46,11 +49,13 @@
       <td><input type="text" name="label_{{ a.id }}" value="{{ a.label or a.name }}" list="labels" style="width:170px" aria-label="Name in reports for {{ a.name }}"></td>
       <td>{% if a.last_synced %}<span class="small muted">already importing</span>{% else %}<input type="date" name="start_{{ a.id }}" value="{{ a.start_date or '' }}" aria-label="Import from"><div class="small muted">blank = right after your last uploaded statement</div>{% endif %}</td>
       <td class="small">{{ a.last_synced or '—' }}</td>
+      <td class="small">{% if a.balance_date %}as of {{ a.balance_date }}{% endif %}
+        {% if a.newest_txn %}<div class="muted">newest transaction {{ a.newest_txn }}</div>{% endif %}</td>
     </tr>
-    {% else %}<tr><td colspan="6" class="muted">SimpleFIN hasn't listed any accounts yet. Try Sync now in a few minutes.</td></tr>{% endfor %}
+    {% else %}<tr><td colspan="7" class="muted">SimpleFIN hasn't listed any accounts yet. Try Sync now in a few minutes.</td></tr>{% endfor %}
     </tbody>
   </table>
-  <p class="small muted">Use the same <b>name in reports</b> as your uploaded statements (e.g. “Checking”) so the account's history stays together. Transactions already on file from an uploaded statement aren't imported twice.</p>
+  <p class="small muted"><b>Bank data</b> is how recent SimpleFIN's information from the bank is. If it's more than a few days old, SimpleFIN has stopped getting updates: sign in to SimpleFIN Bridge and reconnect the bank. Use the same <b>name in reports</b> as your uploaded statements (e.g. “Checking”) so the account's history stays together. Transactions already on file from an uploaded statement aren't imported twice.</p>
   <button>Save</button>
 </form>
 

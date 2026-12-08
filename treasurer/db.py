@@ -140,7 +140,9 @@ CREATE TABLE IF NOT EXISTS simplefin_accounts (
     start_date TEXT,                 -- first day to import (optional)
     balance REAL,
     balance_date TEXT,
-    last_synced TEXT
+    last_synced TEXT,
+    newest_txn TEXT,                 -- newest posted transaction SimpleFIN returned last sync
+    returned_count INTEGER           -- how many transactions it returned
 );
 
 -- Student house: rooms, who lives in them (with dates, so the roster for
@@ -367,6 +369,10 @@ def init_db(conn):
         conn.execute("UPDATE residents SET deposit_due=0 WHERE move_out IS NOT NULL AND move_out < ?", (today,))
         set_setting(conn, "deposits_v1", "1")
     conn.execute("INSERT OR IGNORE INTO categories(name, kind) VALUES ('Security Deposits', 'deposit')")
+    scols = {r[1] for r in conn.execute("PRAGMA table_info(simplefin_accounts)")}
+    for col, typ in (("newest_txn", "TEXT"), ("returned_count", "INTEGER")):
+        if col not in scols:
+            conn.execute(f"ALTER TABLE simplefin_accounts ADD COLUMN {col} {typ}")
     if not get_setting(conn, "payout_rules_first_v1"):
         _payout_rules_first(conn)
         set_setting(conn, "payout_rules_first_v1", "1")

@@ -53,7 +53,7 @@ def run_forever():
             try:
                 if simplefin.connected(conn) and simplefin.due(conn):
                     r = simplefin.sync(conn, app.secret_key)
-                    log.info(r["message"])
+                    log.info("%s (%s)", r["message"], "; ".join(r.get("details") or []))
                     for e in r["errors"]:
                         log.warning("Bank sync: %s", e)
             except simplefin.SimpleFINError as e:
