@@ -1014,12 +1014,20 @@ def planning_center_page():
         action = request.form.get("action")
         try:
             if action == "connect":
-                pco.connect(conn, current_app.secret_key, request.form.get("app_id"), request.form.get("secret"))
+                org = pco.connect(conn, current_app.secret_key, request.form.get("app_id"), request.form.get("secret"))
                 start = request.form.get("start")
                 set_setting(conn, "pco_start_date", parse_date(start) if start else "")
                 conn.commit()
-                flash("Connected to Planning Center. Click Sync now to bring in gifts and rent (the first sync can "
-                      "take a few minutes while donor names are looked up).", "success")
+                if pco.looks_right(conn, org):
+                    flash(f"Connected to {org} in Planning Center. Click Sync now to bring in gifts and rent (the "
+                          "first sync can take a few minutes while donor names are looked up).", "success")
+                else:
+                    flash(f"Connected, but the token belongs to “{org or 'an unknown organization'}”. Check that "
+                          "below before syncing.", "error")
+            elif action == "confirm_org":
+                set_setting(conn, "pco_org_confirmed", "1")
+                conn.commit()
+                flash("Confirmed. Click Sync now to bring in gifts and rent.", "success")
             elif action == "sync":
                 flash(pco.sync(conn, current_app.secret_key)["message"], "success")
             elif action == "start":
@@ -1041,6 +1049,7 @@ def planning_center_page():
             flash(str(e), "error")
         return redirect(url_for("main.planning_center_page"))
     return render_template("planning_center.html", connected=pco.connected(conn),
+                           org=get_setting(conn, "pco_org_name"), org_confirmed=bool(get_setting(conn, "pco_org_confirmed")),
                            last_sync=get_setting(conn, "pco_last_sync"), last_error=get_setting(conn, "pco_last_error"),
                            start=get_setting(conn, "pco_start_date") or pco.default_start(conn),
                            every=pco.SYNC_EVERY_HOURS,

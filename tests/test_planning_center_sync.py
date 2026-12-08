@@ -25,6 +25,7 @@ class FakePCO:
         self.people = {"p1": ("Jeanne", "Lindsey"), "p2": ("Cristian", "Diego"), "p3": ("Riley", "Patel")}
         self.calls = []
         self.good = ("APPID", "SECRET")
+        self.org = "VSU Wesley Foundation"
 
     def __call__(self, url, auth):
         self.calls.append(url)
@@ -32,6 +33,8 @@ class FakePCO:
             raise pco.PCOError("Planning Center rejected the application ID or secret.")
         u = urllib.parse.urlsplit(url)
         q = dict(urllib.parse.parse_qsl(u.query))
+        if u.path in ("/giving/v2", "/people/v2"):
+            return {"data": {"type": "Organization", "attributes": {"name": self.org}}}
         if u.path == "/giving/v2/funds":
             return {"data": [{"type": "Fund", "id": "454985", "attributes": {"name": "General"}},
                              {"type": "Fund", "id": "454986", "attributes": {"name": "Missions"}},
@@ -139,3 +142,32 @@ def test_resident_payment_flagged_on_giving_page(app, client, api):
     pco.sync(conn, app.secret_key, now=datetime(2026, 12, 6, tzinfo=timezone.utc))
     page = client.get("/donations").data.decode()
     assert "Cristian Diego" in page and ">resident</span>" in page
+
+
+def test_token_from_another_organization_imports_nothing_until_confirmed(app, client, api):
+    """A login that belongs to both a church (Mosaic UMC) and the Wesley Foundation
+    can create a token in the wrong organization; its donors must not be imported."""
+    api.org = "Mosaic UMC"
+    api.donations = [donation("1", 4400, -30, "2026-12-01T15:52:28Z")]
+    r = client.post("/planning-center", data={"action": "connect", "app_id": "APPID", "secret": "SECRET",
+                                              "start": "2026-11-01"}, follow_redirects=True)
+    assert "the token belongs to “Mosaic UMC”".encode() in r.data
+    page = client.get("/planning-center").data.decode()
+    assert "Check the organization before syncing" in page and "Mosaic UMC" in page
+    conn = connect(app.config["DATABASE"])
+    with pytest.raises(pco.PCOError, match="Mosaic UMC"):
+        pco.sync(conn, app.secret_key)
+    assert conn.execute("SELECT COUNT(*) FROM donations").fetchone()[0] == 0
+    assert not [c for c in api.calls if "/donations" in c]  # never even asked for Mosaic's donations
+    # Background sync records it for the dashboard instead of importing
+    pco.run_if_due(conn, app.secret_key, lambda m: None)
+    assert b"Planning Center connection needs attention" in client.get("/").data
+    # Explicit confirmation allows syncing (for an organization with a different name)
+    client.post("/planning-center", data={"action": "confirm_org"})
+    assert pco.sync(conn, app.secret_key, now=datetime(2026, 12, 6, tzinfo=timezone.utc))["added"] == 1
+
+
+def test_wesley_token_needs_no_confirmation(app, client, api):
+    client.post("/planning-center", data={"action": "connect", "app_id": "APPID", "secret": "SECRET"})
+    page = client.get("/planning-center").data.decode()
+    assert "Connected to VSU Wesley Foundation" in page and "Check the organization" not in page

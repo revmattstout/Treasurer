@@ -8,7 +8,8 @@
 <div class="panel">
   <p style="margin-top:0">Connect Planning Center Giving and online gifts and rent arrive automatically, every few hours, with no exports to upload. The app only <b>reads</b> from Planning Center.</p>
   <ol>
-    <li>Signed in to Planning Center as someone with <b>Giving administrator</b> access, go to <a href="https://api.planningcenteronline.com/oauth/applications" target="_blank" rel="noopener">api.planningcenteronline.com/oauth/applications</a>.</li>
+    <li>Sign in to Planning Center and <b>switch to the Wesley Foundation's organization</b> (if your login also belongs to a church, like Mosaic, the organization switcher is under your name at the top right). You need <b>Giving administrator</b> access there.</li>
+    <li>Go to <a href="https://api.planningcenteronline.com/oauth/applications" target="_blank" rel="noopener">api.planningcenteronline.com/oauth/applications</a>. Check the organization name shown there is the Wesley Foundation's.</li>
     <li>Under <b>Personal Access Tokens</b>, click <b>New Personal Access Token</b>, name it “Wesley Treasurer”, and make sure <b>Giving</b> is included.</li>
     <li>Planning Center shows an <b>Application ID</b> and a <b>Secret</b>. Paste both here. (The secret is shown only once.)</li>
   </ol>
@@ -23,8 +24,15 @@
 </div>
 {% else %}
 <div class="panel">
+  {% if not org_confirmed %}
+  <div class="callout" style="margin-top:0">
+    <b>Check the organization before syncing.</b> This token belongs to <b>“{{ org or "an organization whose name couldn't be read" }}”</b> in Planning Center, which doesn't look like {{ org_name }}. Nothing has been imported.
+    If your Planning Center login belongs to more than one organization, disconnect below, switch to the Wesley Foundation in Planning Center, and create a new token there.
+    <form method="post" style="margin-top:6px">{{ csrf() }}<input type="hidden" name="action" value="confirm_org"><button class="secondary">Yes, “{{ org or 'this organization' }}” is the right one</button></form>
+  </div>
+  {% endif %}
   <div class="row" style="justify-content:space-between">
-    <div><span class="chip ok">✓ Connected</span>
+    <div><span class="chip ok">✓ Connected{% if org %} to {{ org }}{% endif %}</span>
       <span class="small muted">Syncs about every {{ every|int }} hours · last sync: {{ last_sync or 'not yet' }} · {{ count }} payments from Planning Center</span></div>
     <form method="post" class="inline">{{ csrf() }}<input type="hidden" name="action" value="sync"><button>Sync now</button></form>
   </div>
@@ -36,7 +44,7 @@
   <ul class="small">
     <li>Each gift is imported with the donor's name, fund, amount and Planning Center's fee. A gift split across funds becomes one line per fund.</li>
     <li>ACH payments appear once they've cleared (they show as pending in Planning Center for a few days). Refunded or failed payments are removed.</li>
-    <li>Payments to a fund named “Rent” count as rent, and to a “Deposit” fund as security deposits. Anything else counts as a gift; switch it on <a href="{{ url_for('main.donations') }}">Giving &amp; Rent</a> if it was really rent. Residents' payments are marked “resident” there to make that easy.</li>
+    <li>Payments to a fund named “Rent” count as rent, and to a “Deposit” fund as security deposits. Anything else counts as a gift; if a resident pays rent to another fund, switch it on <a href="{{ url_for('main.donations') }}">Giving &amp; Rent</a> (payments from residents' names are marked “resident” there to make that easy).</li>
     <li>Your choices on Giving &amp; Rent are kept when the payment syncs again.</li>
   </ul>
   <form method="post" class="row small">{{ csrf() }}<input type="hidden" name="action" value="start">

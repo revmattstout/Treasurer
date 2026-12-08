@@ -156,7 +156,7 @@ Instead of uploading statements, link the bank through **SimpleFIN Bridge** (abo
 
 Instead of uploading giving exports, connect Planning Center Giving. The app only reads from Planning Center.
 
-1. Sign in to Planning Center as someone with Giving administrator access, and go to api.planningcenteronline.com/oauth/applications.
+1. Sign in to Planning Center and **switch to the Wesley Foundation's organization**. Your login may also belong to a church, such as Mosaic. You need Giving administrator access. Then go to api.planningcenteronline.com/oauth/applications.
 2. Under **Personal Access Tokens**, click **New Personal Access Token**, name it "Wesley Treasurer", and include Giving.
 3. In the app, open **Settings → Planning Center connection** and paste the Application ID and Secret.
 4. Click **Sync now**.
@@ -168,6 +168,7 @@ Instead of uploading giving exports, connect Planning Center Giving. The app onl
 - **ACH gifts** appear once they clear. Refunded or failed gifts are removed.
 - **No duplicates:** gifts already uploaded from an export are recognized and not added twice.
 - **Rent and deposits:** payments to funds named "Rent" or "Deposit" are counted as rent or security deposits. Rent paid to General is marked **resident** on Giving & Rent, so you can switch it to Rent. Those choices are kept on later syncs.
+- **Wrong organization:** the connection page shows which Planning Center organization the token belongs to. If the name doesn't look like the Wesley Foundation, nothing is imported until you confirm it.
 - **Security:** the token is stored encrypted with the app's `SECRET_KEY`. You can also set it with the `PCO_APP_ID` and `PCO_SECRET` environment variables.
 
 ## Emailing files in

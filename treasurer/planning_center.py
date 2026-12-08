@@ -104,18 +104,50 @@ def _pages(url, auth, limit_pages=200):
 
 # ---------------------------------------------------------------- connect
 
+def organization_name(auth):
+    """The Planning Center organization a token belongs to. A person can belong
+    to several organizations (e.g. a church and the Wesley Foundation), and a
+    personal access token acts for the one they were signed in to."""
+    for path in ("/giving/v2", "/people/v2"):
+        try:
+            data = http_get(f"{API}{path}", auth)
+        except PCOError:
+            continue
+        name = ((data.get("data") or {}).get("attributes") or {}).get("name")
+        if name:
+            return name
+    return None
+
+
+def looks_right(conn, org):
+    """Does the Planning Center organization look like this ministry?"""
+    ours = (get_setting(conn, "org_name", "VSU Wesley Foundation") or "").lower()
+    key = "wesley" if "wesley" in ours else (ours.split()[-1] if ours else "")
+    return bool(org) and key in org.lower()
+
+
 def connect(conn, secret, app_id, token_secret):
+    """Save the token. Returns the Planning Center organization's name."""
     app_id, token_secret = (app_id or "").strip(), (token_secret or "").strip()
     if not app_id or not token_secret:
         raise PCOError("Enter both the Application ID and the Secret.")
-    http_get(f"{API}/giving/v2/funds?per_page=1", (app_id, token_secret))  # raises if not accepted
+    auth = (app_id, token_secret)
+    http_get(f"{API}/giving/v2/funds?per_page=1", auth)  # raises if not accepted
+    org = organization_name(auth)
     set_setting(conn, "pco_credentials", _fernet(secret).encrypt(f"{app_id}:{token_secret}".encode()).decode())
+    set_setting(conn, "pco_org_name", org or "")
+    # Another organization's donors must never land in these books: sync waits
+    # for the treasurer to confirm unless the name clearly matches.
+    set_setting(conn, "pco_org_confirmed", "1" if looks_right(conn, org) else "")
     set_setting(conn, "pco_last_error", "")
     conn.commit()
+    return org
 
 
 def disconnect(conn):
     set_setting(conn, "pco_credentials", "")
+    set_setting(conn, "pco_org_name", "")
+    set_setting(conn, "pco_org_confirmed", "")
     set_setting(conn, "pco_last_sync", "")
     set_setting(conn, "pco_synced_through", "")
     conn.commit()
@@ -167,6 +199,11 @@ def sync(conn, secret, now=None):
     auth = credentials(conn, secret)
     if not auth:
         raise PCOError("Planning Center isn't connected.")
+    if not get_setting(conn, "pco_org_confirmed"):
+        org = get_setting(conn, "pco_org_name") or "an organization whose name couldn't be read"
+        raise PCOError(f"The token belongs to “{org}”, which doesn't look like {get_setting(conn, 'org_name')}. "
+                       "Nothing was imported. Confirm it on the Planning Center connection page, or disconnect and "
+                       "create the token while signed in to the Wesley Foundation's Planning Center.")
     now = now or datetime.now(timezone.utc)
     through = get_setting(conn, "pco_synced_through")
     params = {"per_page": "100", "include": "designations", "order": "updated_at"}
