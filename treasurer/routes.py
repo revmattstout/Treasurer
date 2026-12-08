@@ -559,14 +559,25 @@ def housing():
                              (name, room_id, move_in, (f.get("other_names") or "").strip() or None, rent))
                 flash(f"{name} added, moving in {move_in}. Security deposit due: {rent:,.2f}.", "success")
             elif action == "edit_resident":
+                name = (f.get("name") or "").strip()
+                move_in = _date_or_none(f.get("move_in"))
+                move_out = _date_or_none(f.get("move_out"))
+                if not name or not move_in:
+                    raise ValueError("A name and move-in date are required.")
+                if move_out and move_out < move_in:
+                    raise ValueError("The move-out date is before the move-in date.")
+                rid = f.get("id", type=int)
+                current = conn.execute("SELECT room_id FROM residents WHERE id=?", (rid,)).fetchone()
+                room_id = f.get("room_id", type=int) or current["room_id"]
+                if not conn.execute("SELECT 1 FROM rooms WHERE id=?", (room_id,)).fetchone():
+                    raise ValueError("Choose a room.")
                 ob = parse_amount(f.get("opening_balance")) if (f.get("opening_balance") or "").strip() else None
                 dep = parse_amount(f.get("deposit_due")) if (f.get("deposit_due") or "").strip() else 0.0
-                conn.execute("UPDATE residents SET name=?, move_in=?, move_out=?, other_names=?, opening_balance=?, "
-                             "deposit_due=?, deposit_prepaid=? WHERE id=?",
-                             ((f.get("name") or "").strip(), _date_or_none(f.get("move_in")),
-                              _date_or_none(f.get("move_out")), (f.get("other_names") or "").strip() or None,
-                              ob, abs(dep or 0), 1 if f.get("deposit_prepaid") else 0, f.get("id", type=int)))
-                flash("Resident saved.", "success")
+                conn.execute("UPDATE residents SET name=?, room_id=?, move_in=?, move_out=?, other_names=?, "
+                             "opening_balance=?, deposit_due=?, deposit_prepaid=? WHERE id=?",
+                             (name, room_id, move_in, move_out, (f.get("other_names") or "").strip() or None,
+                              ob, abs(dep or 0), 1 if f.get("deposit_prepaid") else 0, rid))
+                flash(f"{name} saved.", "success")
             elif action == "move_out":
                 when = _date_or_none(f.get("move_out")) or date.today().isoformat()
                 conn.execute("UPDATE residents SET move_out=? WHERE id=?", (when, f.get("id", type=int)))
@@ -614,6 +625,7 @@ def housing():
     upcoming = conn.execute("SELECT r.*, rm.unit, rm.room FROM residents r JOIN rooms rm ON rm.id = r.room_id "
                             "WHERE r.move_in > ? ORDER BY r.move_in", (as_of,)).fetchall()
     return render_template("housing.html", units=units, roll=roll, as_of=as_of, past=past, upcoming=upcoming,
+                           all_rooms=h.rooms(conn),
                            total_rooms=sum(len(v) for v in units.values()), occupied=len(occupants))
 
 

@@ -3,6 +3,32 @@
 {% block title %}Housing{% endblock %}
 {% block content %}
 {% set back = request.full_path %}
+{% macro resident_editor(res, can_move_out=True) %}
+            <form method="post" class="field">{{ csrf() }}<input type="hidden" name="back" value="{{ back }}">
+              <input type="hidden" name="action" value="edit_resident"><input type="hidden" name="id" value="{{ res.id }}">
+              <label>Name</label><input type="text" name="name" value="{{ res.name }}" required>
+              <label>Room</label>
+              <select name="room_id">{% for rm in all_rooms %}<option value="{{ rm.id }}" {{ 'selected' if rm.id == res.room_id }}>{{ rm.unit }}, {{ rm.room }} ({{ '%d'|format(rm.rent) }}/mo)</option>{% endfor %}</select>
+              <label>Move-in date</label><input type="date" name="move_in" value="{{ res.move_in }}" required>
+              <label>Move-out date (last day)</label><input type="date" name="move_out" value="{{ res.move_out or '' }}">
+              <label>Rent also paid by (names, comma-separated)</label><input type="text" name="other_names" value="{{ res.other_names or '' }}" placeholder="e.g. a parent">
+              <label>Security deposit</label><input type="text" name="deposit_due" inputmode="decimal" value="{{ '%.2f'|format(res.deposit_due) if res.deposit_due else '' }}" placeholder="0.00">
+              <label style="flex-direction:row;gap:6px"><input type="checkbox" name="deposit_prepaid" {{ 'checked' if res.deposit_prepaid }}> Deposit paid before it was tracked here</label>
+              <label>Owed when rent tracking started (use a minus sign if they'd paid ahead)</label><input type="text" name="opening_balance" inputmode="decimal" value="{{ '%.2f'|format(res.opening_balance) if res.opening_balance else '' }}" placeholder="0.00">
+              <button class="secondary">Save</button>
+            </form>
+            {% if can_move_out %}
+            <form method="post" class="row">{{ csrf() }}<input type="hidden" name="back" value="{{ back }}">
+              <input type="hidden" name="action" value="move_out"><input type="hidden" name="id" value="{{ res.id }}">
+              <input type="date" name="move_out" value="{{ as_of }}" aria-label="Move-out date"><button class="secondary">Move out</button>
+            </form>
+            {% endif %}
+            <form method="post" onsubmit="return confirm('Remove {{ res.name }} completely? Use Move out instead if they lived here.')">{{ csrf() }}<input type="hidden" name="back" value="{{ back }}">
+              <input type="hidden" name="action" value="delete_resident"><input type="hidden" name="id" value="{{ res.id }}">
+              <button class="link small" style="color:var(--bad)">remove (entered by mistake)</button>
+            </form>
+{% endmacro %}
+
 <div class="report-head">
   <div>
     <h1 style="margin-bottom:4px">Student house</h1>
@@ -44,25 +70,7 @@
           <summary class="small">{{ 'Edit' if res else 'Add student' }}</summary>
           <div style="margin-top:6px;min-width:260px">
           {% if res %}
-            <form method="post" class="field">{{ csrf() }}<input type="hidden" name="back" value="{{ back }}">
-              <input type="hidden" name="action" value="edit_resident"><input type="hidden" name="id" value="{{ res.id }}">
-              <label>Name</label><input type="text" name="name" value="{{ res.name }}" required>
-              <label>Move-in date</label><input type="date" name="move_in" value="{{ res.move_in }}" required>
-              <label>Move-out date (last day)</label><input type="date" name="move_out" value="{{ res.move_out or '' }}">
-              <label>Rent also paid by (names, comma-separated)</label><input type="text" name="other_names" value="{{ res.other_names or '' }}" placeholder="e.g. a parent">
-              <label>Security deposit</label><input type="text" name="deposit_due" inputmode="decimal" value="{{ '%.2f'|format(res.deposit_due) if res.deposit_due else '' }}" placeholder="0.00">
-              <label style="flex-direction:row;gap:6px"><input type="checkbox" name="deposit_prepaid" {{ 'checked' if res.deposit_prepaid }}> Deposit paid before it was tracked here</label>
-              <label>Owed when rent tracking started (use a minus sign if they'd paid ahead)</label><input type="text" name="opening_balance" inputmode="decimal" value="{{ '%.2f'|format(res.opening_balance) if res.opening_balance else '' }}" placeholder="0.00">
-              <button class="secondary">Save</button>
-            </form>
-            <form method="post" class="row">{{ csrf() }}<input type="hidden" name="back" value="{{ back }}">
-              <input type="hidden" name="action" value="move_out"><input type="hidden" name="id" value="{{ res.id }}">
-              <input type="date" name="move_out" value="{{ as_of }}" aria-label="Move-out date"><button class="secondary">Move out</button>
-            </form>
-            <form method="post" onsubmit="return confirm('Remove {{ res.name }} completely? Use Move out instead if they lived here.')">{{ csrf() }}<input type="hidden" name="back" value="{{ back }}">
-              <input type="hidden" name="action" value="delete_resident"><input type="hidden" name="id" value="{{ res.id }}">
-              <button class="link small" style="color:var(--bad)">remove (entered by mistake)</button>
-            </form>
+            {{ resident_editor(res) }}
           {% else %}
             <form method="post" class="field">{{ csrf() }}<input type="hidden" name="back" value="{{ back }}">
               <input type="hidden" name="action" value="assign"><input type="hidden" name="room_id" value="{{ rm.id }}">
@@ -84,11 +92,21 @@
 
 {% if upcoming %}
 <h2>Moving in later</h2>
-<div class="panel"><ul class="small" style="margin:0">{% for r in upcoming %}<li>{{ r.name }}: {{ r.unit }}, {{ r.room }}, from {{ r.move_in }}</li>{% endfor %}</ul></div>
+<div class="panel">
+  <table><tbody>{% for r in upcoming %}
+    <tr><td>{{ r.name }}</td><td>{{ r.unit }}, {{ r.room }}</td><td>from {{ r.move_in }}</td>
+      <td class="no-print" style="width:90px"><details><summary class="small">Edit</summary>
+        <div style="margin-top:6px;min-width:260px">{{ resident_editor(r, can_move_out=False) }}</div></details></td></tr>
+  {% endfor %}</tbody></table>
+</div>
 {% endif %}
 {% if past %}
 <details class="panel no-print"><summary>Past residents</summary>
-  <ul class="small">{% for r in past %}<li>{{ r.name }}: {{ r.unit }}, {{ r.room }}, {{ r.move_in }} to {{ r.move_out }}</li>{% endfor %}</ul>
+  <table class="small"><tbody>{% for r in past %}
+    <tr><td>{{ r.name }}</td><td>{{ r.unit }}, {{ r.room }}</td><td>{{ r.move_in }} to {{ r.move_out }}</td>
+      <td style="width:90px"><details><summary class="small">Edit</summary>
+        <div style="margin-top:6px;min-width:260px">{{ resident_editor(r, can_move_out=False) }}</div></details></td></tr>
+  {% endfor %}</tbody></table>
 </details>
 {% endif %}
 
