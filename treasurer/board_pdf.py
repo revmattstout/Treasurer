@@ -149,8 +149,7 @@ def _build(conn, month, org, logo_path, scale, narrative_chars, combine_funds, p
 
     # ---- statement of activities: every category
     has_budget = any(l.get("budget") for l in income_cats + expense_cats)
-    head_row = ["", "This month", "Prior month", "Fiscal YTD"] + (["Monthly budget", "Better / (worse)"]
-                                                                   if has_budget else [])
+    head_row = ["", "This month", "Fiscal YTD"] + (["Monthly budget", "Better / (worse)"] if has_budget else [])
     rows, styles = [head_row], []
 
     def add_section(label):
@@ -159,7 +158,7 @@ def _build(conn, month, org, logo_path, scale, narrative_chars, combine_funds, p
                        ("FONTNAME", (0, len(rows) - 1), (-1, len(rows) - 1), "Helvetica-Bold")])
 
     def add_line(name, cur, prior, ytd, budget=None, variance=None, bold=False, rule=False):
-        r = [name, money(cur), money(prior), money(ytd)]
+        r = [name, money(cur), money(ytd)]   # (prior month no longer shown)
         if has_budget:
             r += [money(budget) if budget is not None else "", money(variance) if variance is not None else ""]
         rows.append(r)
@@ -169,7 +168,7 @@ def _build(conn, month, org, logo_path, scale, narrative_chars, combine_funds, p
         if rule:
             styles.append(("LINEABOVE", (0, i), (-1, i), 0.9, INK))
         if variance is not None and variance < 0:
-            styles.append(("TEXTCOLOR", (5, i), (5, i), RED))
+            styles.append(("TEXTCOLOR", (4, i), (4, i), RED))
 
     add_section("Income")
     funds = rep["giving"]["by_fund"]
@@ -193,7 +192,7 @@ def _build(conn, month, org, logo_path, scale, narrative_chars, combine_funds, p
              bold=True, rule=True)
 
     ncols = len(head_row)
-    first = 2.4 * inch if has_budget else 3.4 * inch
+    first = 2.9 * inch if has_budget else 3.6 * inch
     rest = (FRAME_WIDTH - first) / (ncols - 1)
     soa = Table(rows, colWidths=[first] + [rest] * (ncols - 1), repeatRows=1, hAlign="LEFT")
     soa.setStyle(TableStyle([

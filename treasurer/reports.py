@@ -370,22 +370,19 @@ def report_csv_text(conn, month):
     w = csv.writer(buf)
     w.writerow([f"{get_setting(conn, 'org_name')} — Monthly Report", month])
     w.writerow([])
-    w.writerow(["Section", "Line", "This month", "Prior month", "Fiscal YTD", "Monthly budget", "Better / (worse)"])
+    w.writerow(["Section", "Line", "This month", "Fiscal YTD", "Monthly budget", "Better / (worse)"])
     for f in rep["giving"]["by_fund"]:
-        w.writerow(["Income: online giving", f["name"], f["amount"], f["prior"], f["ytd"], ""])
+        w.writerow(["Income: online giving", f["name"], f["amount"], f["ytd"], "", ""])
     blank = lambda v: "" if v is None else v
     for l in rep["other_income"]:
-        w.writerow(["Income: other", l["name"], l["amount"], l["prior"], l["ytd"], l["budget"] or "",
-                    blank(l["variance"])])
+        w.writerow(["Income: other", l["name"], l["amount"], l["ytd"], l["budget"] or "", blank(l["variance"])])
     for l in rep["expenses"]:
-        w.writerow(["Expense", l["name"], l["amount"], l["prior"], l["ytd"], l["budget"] or "", blank(l["variance"])])
+        w.writerow(["Expense", l["name"], l["amount"], l["ytd"], l["budget"] or "", blank(l["variance"])])
     s = rep["summary"]
-    w.writerow(["Total", "Income", s["income"], s["prior_income"], s["ytd_income"], s["income_budget"] or "",
-                blank(s["income_variance"])])
-    w.writerow(["Total", "Expenses", s["expense"], s["prior_expense"], s["ytd_expense"], s["expense_budget"] or "",
+    w.writerow(["Total", "Income", s["income"], s["ytd_income"], s["income_budget"] or "", blank(s["income_variance"])])
+    w.writerow(["Total", "Expenses", s["expense"], s["ytd_expense"], s["expense_budget"] or "",
                 blank(s["expense_variance"])])
-    w.writerow(["Total", "Net", s["net"], s["prior_net"], s["ytd_net"], blank(s["net_budget"]),
-                blank(s["net_variance"])])
+    w.writerow(["Total", "Net", s["net"], s["ytd_net"], blank(s["net_budget"]), blank(s["net_variance"])])
     w.writerow([])
     w.writerow(["Transactions"])
     w.writerow(["Date", "Description", "Amount", "Category", "Receipt", "Notes"])
