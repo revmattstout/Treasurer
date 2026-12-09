@@ -67,21 +67,47 @@
   {% endif %}
 </form>
 
-<h2>Categories, monthly budgets &amp; receipts</h2>
+<h2>Categories, budgets &amp; receipts</h2>
 <p class="small muted">Uncheck <b>Receipt needed</b> for categories that never have receipts (like payroll). Their transactions are left off the missing-receipts list on reports.</p>
 <form class="panel table-scroll" method="post">
   {{ csrf() }}<input type="hidden" name="action" value="budgets">
   <table>
-    <thead><tr><th>Category</th><th>Type</th><th>Monthly budget</th><th>Receipt needed</th></tr></thead>
+    <thead><tr><th>Category</th><th>Type</th><th>Monthly budget</th><th>Annual budget</th><th>Receipt needed</th></tr></thead>
     <tbody>
     {% for c in categories %}
       <tr><td>{{ c.name }}</td><td><span class="chip">{{ c.kind }}</span></td>
-        <td>{% if c.kind in ('income','expense') %}<input type="text" inputmode="decimal" name="budget_{{ c.name }}" value="{{ '%.2f'|format(c.monthly_budget) if c.monthly_budget is not none else '' }}" style="width:120px">{% endif %}</td>
+        <td>{% if c.kind in ('income','expense') %}<input type="text" inputmode="decimal" name="budget_{{ c.name }}" value="{{ '%.2f'|format(c.monthly_budget) if c.monthly_budget is not none else '' }}" style="width:120px" data-monthly="{{ loop.index }}" aria-label="Monthly budget for {{ c.name }}">{% endif %}</td>
+        <td>{% if c.kind in ('income','expense') %}
+          {% set custom = c.annual_budget is not none %}
+          {% set annual = c.annual_budget if custom else (c.monthly_budget * 12 if c.monthly_budget else none) %}
+          <input type="text" inputmode="decimal" name="annual_{{ c.name }}" value="{{ '%.2f'|format(annual) if annual is not none else '' }}" style="width:120px" data-annual="{{ loop.index }}" data-custom="{{ '1' if custom else '' }}" aria-label="Annual budget for {{ c.name }}">
+          <span class="small muted" data-custom-label="{{ loop.index }}">{{ 'custom' if custom }}</span>
+        {% endif %}</td>
         <td>{% if c.kind == 'expense' %}<input type="checkbox" name="receipt_{{ c.name }}" {{ 'checked' if c.receipt_required }} aria-label="Receipt needed for {{ c.name }}">{% endif %}</td></tr>
     {% endfor %}
     </tbody>
   </table>
-  <br><button>Save budgets</button>
+  <p class="small muted">The annual budget starts as the monthly budget × 12 and follows it. Type a different amount to set the year's budget yourself (marked “custom”); clear it to go back to monthly × 12. Year-end reports use the annual budget.</p>
+  <button>Save budgets</button>
+  <script>
+    // Keep the annual budget at monthly x 12 until it's changed by hand
+    document.querySelectorAll('[data-monthly]').forEach(function (m) {
+      var i = m.dataset.monthly, a = document.querySelector('[data-annual="' + i + '"]'),
+          label = document.querySelector('[data-custom-label="' + i + '"]');
+      if (!a) return;
+      var num = function (v) { return parseFloat(String(v).replace(/[$,\s]/g, '')); };
+      m.addEventListener('input', function () {
+        if (a.dataset.custom) return;
+        var v = num(m.value);
+        a.value = isNaN(v) ? '' : (v * 12).toFixed(2);
+      });
+      a.addEventListener('input', function () {
+        var mv = num(m.value), av = num(a.value);
+        a.dataset.custom = (a.value.trim() && !(Math.abs(av - mv * 12) < 0.005)) ? '1' : '';
+        label.textContent = a.dataset.custom ? 'custom' : '';
+      });
+    });
+  </script>
 </form>
 
 <details class="panel">

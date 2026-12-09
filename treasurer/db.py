@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS categories (
     -- because the giving records already count those gifts) | transfer
     kind TEXT NOT NULL,
     monthly_budget REAL,
+    annual_budget REAL,              -- NULL = monthly budget x 12; set = an amount chosen for the year
     receipt_required INTEGER NOT NULL DEFAULT 1  -- 0 = not flagged when a receipt is missing (e.g. payroll)
 );
 
@@ -359,6 +360,8 @@ def init_db(conn):
     if conn.execute("SELECT COUNT(*) FROM rooms").fetchone()[0] == 0:
         conn.executemany("INSERT INTO rooms(unit, room, rent, sort) VALUES (?,?,?,?)", DEFAULT_ROOMS)
     _upgrade_room_layout(conn)
+    if "annual_budget" not in {r[1] for r in conn.execute("PRAGMA table_info(categories)")}:
+        conn.execute("ALTER TABLE categories ADD COLUMN annual_budget REAL")
     if "receipt_required" not in {r[1] for r in conn.execute("PRAGMA table_info(categories)")}:
         conn.execute("ALTER TABLE categories ADD COLUMN receipt_required INTEGER NOT NULL DEFAULT 1")
     if not get_setting(conn, "receipt_defaults_v1"):
@@ -497,3 +500,11 @@ def _payout_rules_first(conn):
         hit = next((r["category"] for r in payout_rules if r["pattern"].upper() in text), None)
         if hit:
             conn.execute("UPDATE transactions SET category=?, category_source='rule' WHERE id=?", (hit, t["id"]))
+
+
+def annual_budget(row):
+    """A category's budget for the year: the amount set for the year, else the
+    monthly budget x 12. None when neither is set."""
+    if row["annual_budget"] is not None:
+        return row["annual_budget"]
+    return round(row["monthly_budget"] * 12, 2) if row["monthly_budget"] else None

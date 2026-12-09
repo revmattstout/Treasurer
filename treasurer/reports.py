@@ -484,16 +484,22 @@ def payout_suspects(conn, start=None, end=None):
             if any(p in (t["description"] or "").upper() for p in pats)]
 
 
-def budget_totals(conn, months=1):
-    """Sum of the monthly budgets (times `months`): income, expenses, and net
-    (budgeted income minus budgeted expenses). None when nothing is budgeted."""
-    inc = conn.execute("SELECT SUM(monthly_budget) FROM categories WHERE kind='income' AND monthly_budget")\
-        .fetchone()[0]
-    exp = conn.execute("SELECT SUM(monthly_budget) FROM categories WHERE kind='expense' AND monthly_budget")\
-        .fetchone()[0]
-    if not inc and not exp:
+def budget_totals(conn, months=1, annual=False):
+    """Budget totals: income, expenses, and net (budgeted income minus budgeted
+    expenses). Monthly budgets x `months`, or with annual=True each category's
+    annual budget x months/12. None when nothing is budgeted."""
+    from .db import annual_budget
+    sums = {"income": 0.0, "expense": 0.0}
+    any_budget = False
+    for c in conn.execute("SELECT kind, monthly_budget, annual_budget FROM categories "
+                          "WHERE kind IN ('income','expense')"):
+        b = (annual_budget(c) or 0.0) * months / 12 if annual else (c["monthly_budget"] or 0.0) * months
+        if b:
+            any_budget = True
+            sums[c["kind"]] += b
+    if not any_budget:
         return {"income_budget": None, "expense_budget": None, "net_budget": None}
-    inc, exp = round((inc or 0.0) * months, 2), round((exp or 0.0) * months, 2)
+    inc, exp = round(sums["income"], 2), round(sums["expense"], 2)
     return {"income_budget": inc, "expense_budget": exp, "net_budget": round(inc - exp, 2)}
 
 

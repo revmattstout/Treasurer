@@ -1094,7 +1094,17 @@ def settings():
                     b = parse_amount(v) if v else None
                 except ValueError:
                     b = None
-                conn.execute("UPDATE categories SET monthly_budget=? WHERE name=?", (b, c["name"]))
+                # Annual budget: blank, or equal to monthly x 12, means "follow the monthly
+                # budget" (stored as NULL); any other amount is kept as chosen.
+                av = request.form.get(f"annual_{c['name']}", "").strip()
+                try:
+                    a = parse_amount(av) if av else None
+                except ValueError:
+                    a = None
+                if a is not None and b is not None and abs(a - b * 12) < 0.005:
+                    a = None
+                conn.execute("UPDATE categories SET monthly_budget=?, annual_budget=? WHERE name=?",
+                             (b, a, c["name"]))
                 if c["kind"] == "expense":
                     conn.execute("UPDATE categories SET receipt_required=? WHERE name=?",
                                  (1 if request.form.get(f"receipt_{c['name']}") else 0, c["name"]))

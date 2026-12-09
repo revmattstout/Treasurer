@@ -17,7 +17,7 @@ import io
 import os
 from datetime import date
 
-from .db import get_setting
+from .db import annual_budget, get_setting
 from .reports import (UNCAT_IN, UNCAT_OUT, available_months, bank_summary, budget_totals, column_variance_totals,
                       month_bounds, months_between, period_totals, shift_month)
 
@@ -50,7 +50,7 @@ def year_data(conn, first):
     year = period_totals(conn, start, end)
     prior = period_totals(conn, p_start, p_end)
     monthly = {m: period_totals(conn, *month_bounds(m)) for m in months}
-    cats = conn.execute("SELECT name, kind, monthly_budget FROM categories WHERE kind IN ('income','expense') "
+    cats = conn.execute("SELECT name, kind, monthly_budget, annual_budget FROM categories WHERE kind IN ('income','expense') "
                         "ORDER BY name").fetchall()
 
     complete = end < date.today().isoformat()
@@ -60,12 +60,14 @@ def year_data(conn, first):
     def lines(key, kind):
         names = [c["name"] for c in cats if c["kind"] == kind]
         extra = sorted(set(year[key]) | set(prior[key]) - set(names), key=lambda n: n in (UNCAT_IN, UNCAT_OUT))
-        budgets = {c["name"]: c["monthly_budget"] for c in cats}
+        # The year's budget (Settings: annual budget, default monthly x 12), or its
+        # share for the months so far while the year is in progress
+        budgets = {c["name"]: annual_budget(c) for c in cats}
         out = []
         for n in names + [e for e in extra if e not in names]:
             b = budgets.get(n)
             amt = round(year[key].get(n, 0.0), 2)
-            bud = round(b * budget_months, 2) if b else None
+            bud = round(b * budget_months / 12, 2) if b else None
             out.append({"name": n, "amount": amt, "prior": round(prior[key].get(n, 0.0), 2),
                         "budget": bud,
                         "variance": (round(amt - bud, 2) if kind == "income" else round(bud - amt, 2)) if b else None,
@@ -109,7 +111,7 @@ def year_data(conn, first):
         "period": {"start": start, "end": end},
         "complete": complete,
         "budget_months": budget_months,
-        "budget_totals": budget_totals(conn, budget_months),
+        "budget_totals": budget_totals(conn, budget_months, annual=True),
         "through": last_with_data,
         "summary": {"income": year["total_income"], "expense": year["total_expense"], "net": year["net"],
                     "prior_income": prior["total_income"], "prior_expense": prior["total_expense"],
