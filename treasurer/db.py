@@ -365,6 +365,11 @@ def init_db(conn):
         # Payroll has no receipts (pay stubs live with the payroll service)
         conn.execute("UPDATE categories SET receipt_required=0 WHERE name='Staff & Payroll'")
         set_setting(conn, "receipt_defaults_v1", "1")
+    if not get_setting(conn, "receipt_defaults_v2"):
+        # Regular utility bills don't need a receipt each month (receipts that do
+        # come in are still matched to the charge)
+        conn.execute("UPDATE categories SET receipt_required=0 WHERE name='Facilities & Utilities'")
+        set_setting(conn, "receipt_defaults_v2", "1")
     rcols = {r[1] for r in conn.execute("PRAGMA table_info(residents)")}
     if "opening_balance" not in rcols:
         conn.execute("ALTER TABLE residents ADD COLUMN opening_balance REAL")

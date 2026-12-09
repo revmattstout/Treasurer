@@ -20,10 +20,10 @@ def test_payroll_not_flagged_for_missing_receipt(app, client):
     rep = build_report(conn, "2026-10")
     assert "GUSTO PAYROLL" not in missing_names(conn)
     assert "PUBLIX #1234 VALDOSTA GA" in missing_names(conn)
-    assert rep["receipts"]["exempt_categories"] == ["Staff & Payroll"]
-    assert rep["receipts"]["expense_count"] == 7  # 8 withdrawals minus payroll
+    assert rep["receipts"]["exempt_categories"] == ["Facilities & Utilities", "Staff & Payroll"]
+    assert rep["receipts"]["expense_count"] == 6  # 8 withdrawals minus payroll and the power bill
     page = client.get("/reports/2026-10").data.decode()
-    assert "Not counted (no receipts needed): Staff &amp; Payroll" in page
+    assert "Not counted (no receipts needed): Facilities &amp; Utilities, Staff &amp; Payroll" in page
     tx = client.get("/transactions?filter=no_receipt&month=2026-10").data.decode()
     assert "GUSTO PAYROLL" not in tx and "PUBLIX" in tx
 
@@ -49,4 +49,4 @@ def test_board_pdf_counts_exclude_payroll(app, client):
     pdf, _ = build_board_pdf(conn, "2026-10", "VSU Wesley Foundation")
     with pdfplumber.open(io.BytesIO(pdf)) as d:
         text = "\n".join(p.extract_text() or "" for p in d.pages)
-    assert "0 of 7" in text  # withdrawals with a receipt, payroll not counted
+    assert "0 of 6" in text  # withdrawals with a receipt, payroll and utilities not counted
