@@ -57,3 +57,36 @@ def test_no_budgets_no_totals(app, client):
     conn = connect(app.config["DATABASE"])
     s = build_report(conn, "2026-10")["summary"]
     assert s["income_budget"] is None and s["net_budget"] is None
+
+
+def test_better_worse_totals(app, client):
+    conn = setup(app, client)
+    rep = build_report(conn, "2026-10")
+    s = rep["summary"]
+    # Income: rent 0 vs 6,750 and grants 0 vs 500 -> worse by 7,250
+    # Expenses: payroll on budget, food 15.30 under, utilities 101.59 under -> better by 116.89
+    assert (s["income_variance"], s["expense_variance"], s["net_variance"]) == (-7250.0, 116.89, -7133.11)
+    rent = next(l for l in rep["other_income"] if l["name"] == "Student Housing Rent")
+    assert rent["variance"] == -6750.0  # income below budget is worse
+    page = client.get("/reports/2026-10").data.decode()
+    assert "Under / (over)" not in page and "Better / (worse)" in page
+    assert "($7,250.00)" in page.split("Total income", 1)[1].split("</tr>")[0]
+    assert "$116.89" in page.split("Total expenses", 1)[1].split("</tr>")[0]
+    assert "($7,133.11)" in page.split("Net income (loss)", 1)[1].split("</tr>")[0]
+    csv = client.get("/reports/2026-10.csv").data.decode()
+    assert "Better / (worse)" in csv and ",-7250.0" in csv and ",116.89" in csv and ",-7133.11" in csv
+    pdf, _ = build_board_pdf(conn, "2026-10", "VSU Wesley Foundation")
+    with pdfplumber.open(io.BytesIO(pdf)) as d:
+        text = "\n".join(p.extract_text() or "" for p in d.pages)
+    line = lambda start: next(l for l in text.splitlines() if l.startswith(start))
+    assert "($7,250.00)" in line("Total income") and "$116.89" in line("Total expenses")
+    assert "($7,133.11)" in line("Net income (loss)")
+
+
+def test_year_end_better_worse_totals(app, client):
+    conn = setup(app, client)
+    d = year_data(conn, "2026-01")
+    vt = d["variance_totals"]
+    assert vt["net_variance"] == round((vt["income_variance"] or 0) + (vt["expense_variance"] or 0), 2)
+    assert vt["expense_variance"] == round(sum(l["variance"] for l in d["expenses"] if l["variance"] is not None), 2)
+    assert "Better / (worse)" in client.get("/reports/year/2026-01.csv").data.decode()

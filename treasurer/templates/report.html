@@ -65,16 +65,17 @@
 <h2>Statement of activities</h2>
 <div class="panel table-scroll">
 <table>
-  <thead><tr><th></th><th class="num">This month</th><th class="num">Prior month</th><th class="num">Fiscal YTD</th><th class="num">Monthly budget</th><th class="num">Under / (over)</th></tr></thead>
+  <thead><tr><th></th><th class="num">This month</th><th class="num">Prior month</th><th class="num">Fiscal YTD</th><th class="num">Monthly budget</th><th class="num">Better / (worse)</th></tr></thead>
   <tbody>
     <tr class="sub"><td colspan="6">Income</td></tr>
     {% for f in r.giving.by_fund %}
     <tr><td>Online giving: {{ f.name }}</td><td class="num">{{ f.amount|money }}</td><td class="num">{{ f.prior|money }}</td><td class="num">{{ f.ytd|money }}</td><td></td><td></td></tr>
     {% endfor %}
     {% for l in r.other_income %}
-    <tr><td>{{ l.name }}</td><td class="num">{{ l.amount|money }}</td><td class="num">{{ l.prior|money }}</td><td class="num">{{ l.ytd|money }}</td><td class="num">{{ l.budget|money if l.budget }}</td><td></td></tr>
+    <tr><td>{{ l.name }}</td><td class="num">{{ l.amount|money }}</td><td class="num">{{ l.prior|money }}</td><td class="num">{{ l.ytd|money }}</td><td class="num">{{ l.budget|money if l.budget }}</td>
+      <td class="num {{ 'neg' if l.variance is not none and l.variance < 0 }}">{{ l.variance|money if l.variance is not none }}</td></tr>
     {% endfor %}
-    <tr class="total"><td>Total income</td><td class="num">{{ s.income|money }}</td><td class="num">{{ s.prior_income|money }}</td><td class="num">{{ s.ytd_income|money }}</td><td class="num">{{ s.income_budget|money if s.income_budget is not none }}</td><td></td></tr>
+    <tr class="total"><td>Total income</td><td class="num">{{ s.income|money }}</td><td class="num">{{ s.prior_income|money }}</td><td class="num">{{ s.ytd_income|money }}</td><td class="num">{{ s.income_budget|money if s.income_budget is not none }}</td><td class="num {{ 'neg' if s.income_variance is not none and s.income_variance < 0 }}">{{ s.income_variance|money if s.income_variance is not none }}</td></tr>
 
     <tr class="sub"><td colspan="6">Expenses</td></tr>
     {% for l in r.expenses %}
@@ -82,9 +83,9 @@
       <td class="num">{{ l.budget|money if l.budget }}</td>
       <td class="num {{ 'neg' if l.variance is not none and l.variance < 0 }}">{{ l.variance|money if l.variance is not none }}</td></tr>
     {% else %}<tr><td colspan="6" class="muted">No expenses this month.</td></tr>{% endfor %}
-    <tr class="total"><td>Total expenses</td><td class="num">{{ s.expense|money }}</td><td class="num">{{ s.prior_expense|money }}</td><td class="num">{{ s.ytd_expense|money }}</td><td class="num">{{ s.expense_budget|money if s.expense_budget is not none }}</td><td></td></tr>
+    <tr class="total"><td>Total expenses</td><td class="num">{{ s.expense|money }}</td><td class="num">{{ s.prior_expense|money }}</td><td class="num">{{ s.ytd_expense|money }}</td><td class="num">{{ s.expense_budget|money if s.expense_budget is not none }}</td><td class="num {{ 'neg' if s.expense_variance is not none and s.expense_variance < 0 }}">{{ s.expense_variance|money if s.expense_variance is not none }}</td></tr>
 
-    <tr class="total"><td>Net income (loss)</td><td class="num {{ 'neg' if s.net < 0 }}">{{ s.net|money }}</td><td class="num {{ 'neg' if s.prior_net < 0 }}">{{ s.prior_net|money }}</td><td class="num {{ 'neg' if s.ytd_net < 0 }}">{{ s.ytd_net|money }}</td><td class="num {{ 'neg' if s.net_budget is not none and s.net_budget < 0 }}">{{ s.net_budget|money if s.net_budget is not none }}</td><td></td></tr>
+    <tr class="total"><td>Net income (loss)</td><td class="num {{ 'neg' if s.net < 0 }}">{{ s.net|money }}</td><td class="num {{ 'neg' if s.prior_net < 0 }}">{{ s.prior_net|money }}</td><td class="num {{ 'neg' if s.ytd_net < 0 }}">{{ s.ytd_net|money }}</td><td class="num {{ 'neg' if s.net_budget is not none and s.net_budget < 0 }}">{{ s.net_budget|money if s.net_budget is not none }}</td><td class="num {{ 'neg' if s.net_variance is not none and s.net_variance < 0 }}">{{ s.net_variance|money if s.net_variance is not none }}</td></tr>
   </tbody>
 </table>
 </div>

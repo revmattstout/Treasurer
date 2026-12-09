@@ -182,13 +182,15 @@ def _build(conn, month, org, logo_path, scale, narrative_chars, combine_funds, p
     for l in income_cats:
         add_line(l["name"], l["amount"], l["prior"], l["ytd"], l.get("budget"),
                  None if not l.get("budget") else round(l["amount"] - l["budget"], 2))
-    add_line("Total income", s["income"], s["prior_income"], s["ytd_income"], s["income_budget"], bold=True, rule=True)
+    add_line("Total income", s["income"], s["prior_income"], s["ytd_income"], s["income_budget"],
+             s["income_variance"], bold=True, rule=True)
     add_section("Expenses")
     for l in expense_cats:
         add_line(l["name"], l["amount"], l["prior"], l["ytd"], l.get("budget"), l.get("variance"))
     add_line("Total expenses", s["expense"], s["prior_expense"], s["ytd_expense"], s["expense_budget"],
+             s["expense_variance"], bold=True, rule=True)
+    add_line("Net income (loss)", s["net"], s["prior_net"], s["ytd_net"], s["net_budget"], s["net_variance"],
              bold=True, rule=True)
-    add_line("Net income (loss)", s["net"], s["prior_net"], s["ytd_net"], s["net_budget"], bold=True, rule=True)
 
     ncols = len(head_row)
     first = 2.4 * inch if has_budget else 3.4 * inch

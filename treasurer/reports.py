@@ -234,7 +234,9 @@ def build_report(conn, month):
                 "ytd": round(ytd[key].get(n, 0.0), 2),
                 "budget": b,
                 "ytd_budget": round(b * fy_months, 2) if b else None,
-                "variance": round(b - cur[key].get(n, 0.0), 2) if b else None,
+                # Better / (worse) than budget: more income, or less spending, is better
+                "variance": (round(cur[key].get(n, 0.0) - b, 2) if want == "income"
+                             else round(b - cur[key].get(n, 0.0), 2)) if b else None,
             })
         out.sort(key=lambda x: -abs(x["amount"]))
         return out
@@ -266,6 +268,8 @@ def build_report(conn, month):
         "(date IS NULL OR date BETWEEN ? AND ?)", (start, end)).fetchone()[0]
 
     receipted = sum(1 for r in needs_receipt if r["receipt_id"] is not None)
+    income_lines, expense_lines = lines("other_income"), lines("expenses")
+    variance_totals = column_variance_totals(income_lines, expense_lines)
     return {
         "month": month,
         "period": {"start": start, "end": end},
@@ -278,6 +282,7 @@ def build_report(conn, month):
             "ytd_income": ytd["total_income"], "ytd_expense": ytd["total_expense"],
             "ytd_net": ytd["net"],
             **budget_totals(conn),
+            **variance_totals,
         },
         "giving": {
             "by_fund": [{"name": k, "amount": round(cur["giving_by_fund"].get(k, 0.0), 2),
@@ -319,8 +324,8 @@ def build_report(conn, month):
         },
         "checks": check_section(conn, start, end),
         "housing": housing_section(conn, month),
-        "other_income": lines("other_income"),
-        "expenses": lines("expenses"),
+        "other_income": income_lines,
+        "expenses": expense_lines,
         "bank": bank_summary(conn, start, end),
         "transfers_net": cur["transfers_net"],
         "receipts": {
@@ -365,18 +370,22 @@ def report_csv_text(conn, month):
     w = csv.writer(buf)
     w.writerow([f"{get_setting(conn, 'org_name')} — Monthly Report", month])
     w.writerow([])
-    w.writerow(["Section", "Line", "This month", "Prior month", "Fiscal YTD", "Monthly budget"])
+    w.writerow(["Section", "Line", "This month", "Prior month", "Fiscal YTD", "Monthly budget", "Better / (worse)"])
     for f in rep["giving"]["by_fund"]:
         w.writerow(["Income: online giving", f["name"], f["amount"], f["prior"], f["ytd"], ""])
+    blank = lambda v: "" if v is None else v
     for l in rep["other_income"]:
-        w.writerow(["Income: other", l["name"], l["amount"], l["prior"], l["ytd"], l["budget"] or ""])
+        w.writerow(["Income: other", l["name"], l["amount"], l["prior"], l["ytd"], l["budget"] or "",
+                    blank(l["variance"])])
     for l in rep["expenses"]:
-        w.writerow(["Expense", l["name"], l["amount"], l["prior"], l["ytd"], l["budget"] or ""])
+        w.writerow(["Expense", l["name"], l["amount"], l["prior"], l["ytd"], l["budget"] or "", blank(l["variance"])])
     s = rep["summary"]
-    w.writerow(["Total", "Income", s["income"], s["prior_income"], s["ytd_income"], s["income_budget"] or ""])
-    w.writerow(["Total", "Expenses", s["expense"], s["prior_expense"], s["ytd_expense"], s["expense_budget"] or ""])
-    w.writerow(["Total", "Net", s["net"], s["prior_net"], s["ytd_net"],
-                s["net_budget"] if s["net_budget"] is not None else ""])
+    w.writerow(["Total", "Income", s["income"], s["prior_income"], s["ytd_income"], s["income_budget"] or "",
+                blank(s["income_variance"])])
+    w.writerow(["Total", "Expenses", s["expense"], s["prior_expense"], s["ytd_expense"], s["expense_budget"] or "",
+                blank(s["expense_variance"])])
+    w.writerow(["Total", "Net", s["net"], s["prior_net"], s["ytd_net"], blank(s["net_budget"]),
+                blank(s["net_variance"])])
     w.writerow([])
     w.writerow(["Transactions"])
     w.writerow(["Date", "Description", "Amount", "Category", "Receipt", "Notes"])
@@ -486,3 +495,15 @@ def budget_totals(conn, months=1):
         return {"income_budget": None, "expense_budget": None, "net_budget": None}
     inc, exp = round((inc or 0.0) * months, 2), round((exp or 0.0) * months, 2)
     return {"income_budget": inc, "expense_budget": exp, "net_budget": round(inc - exp, 2)}
+
+
+def column_variance_totals(income_lines, expense_lines):
+    """Totals of the Better / (worse) column: the sum of each budgeted line's
+    variance (income: actual - budget; expenses: budget - actual), and the net
+    of the two. None where nothing is budgeted."""
+    def total(lines):
+        v = [l["variance"] for l in lines if l.get("variance") is not None]
+        return round(sum(v), 2) if v else None
+    inc, exp = total(income_lines), total(expense_lines)
+    net = None if inc is None and exp is None else round((inc or 0.0) + (exp or 0.0), 2)
+    return {"income_variance": inc, "expense_variance": exp, "net_variance": net}
