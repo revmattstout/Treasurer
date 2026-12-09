@@ -18,8 +18,8 @@ import os
 from datetime import date
 
 from .db import get_setting
-from .reports import (UNCAT_IN, UNCAT_OUT, available_months, bank_summary, month_bounds, months_between,
-                      period_totals, shift_month)
+from .reports import (UNCAT_IN, UNCAT_OUT, available_months, bank_summary, budget_totals, month_bounds,
+                      months_between, period_totals, shift_month)
 
 
 def fiscal_years(conn):
@@ -107,6 +107,7 @@ def year_data(conn, first):
         "period": {"start": start, "end": end},
         "complete": complete,
         "budget_months": budget_months,
+        "budget_totals": budget_totals(conn, budget_months),
         "through": last_with_data,
         "summary": {"income": year["total_income"], "expense": year["total_expense"], "net": year["net"],
                     "prior_income": prior["total_income"], "prior_expense": prior["total_expense"],
@@ -144,14 +145,20 @@ def year_csv(conn, first):
     w.writerow([f"{org} — Year-end report", d["label"], f"{d['period']['start']} to {d['period']['end']}"])
     w.writerow([])
     w.writerow(["Section", "Line"] + [date.fromisoformat(m + "-01").strftime("%b %Y") for m in d["months"]] +
-               ["Year total", "Prior year", "Annual budget"])
+               ["Year total", "Prior year",
+                "Annual budget" if d["budget_months"] == 12 else f"Budget to date ({d['budget_months']} mo)"])
     for sec, rows in (("Income", d["income"]), ("Expense", d["expenses"])):
         for l in rows:
             w.writerow([sec, l["name"]] + l["by_month"] + [l["amount"], l["prior"], l["budget"] or ""])
     s = d["summary"]
-    w.writerow(["Total", "Income"] + [t["income"] for t in d["monthly_totals"]] + [s["income"], s["prior_income"], ""])
-    w.writerow(["Total", "Expenses"] + [t["expense"] for t in d["monthly_totals"]] + [s["expense"], s["prior_expense"], ""])
-    w.writerow(["Total", "Net"] + [t["net"] for t in d["monthly_totals"]] + [s["net"], s["prior_net"], ""])
+    bt = d["budget_totals"]
+    blank = lambda v: "" if v is None else v
+    w.writerow(["Total", "Income"] + [t["income"] for t in d["monthly_totals"]] +
+               [s["income"], s["prior_income"], blank(bt["income_budget"])])
+    w.writerow(["Total", "Expenses"] + [t["expense"] for t in d["monthly_totals"]] +
+               [s["expense"], s["prior_expense"], blank(bt["expense_budget"])])
+    w.writerow(["Total", "Net"] + [t["net"] for t in d["monthly_totals"]] +
+               [s["net"], s["prior_net"], blank(bt["net_budget"])])
     w.writerow(["Bank", "Month-end balance"] + [m["ending"] if m["ending"] is not None else "" for m in d["month_end"]])
     w.writerow([])
     w.writerow(["Transactions"])
@@ -245,7 +252,7 @@ def year_pdf(conn, first, logo_path=None):
     def line(name, amt, prior, budget=None, var=None, bold=False, rule=False):
         r = [name, money(amt), money(prior), money(round(amt - prior, 2))]
         if has_budget:
-            r += [money(budget) if budget else "", money(var) if var is not None else ""]
+            r += [money(budget) if budget is not None else "", money(var) if var is not None else ""]
         rows.append(r)
         i = len(rows) - 1
         if bold:
@@ -258,12 +265,13 @@ def year_pdf(conn, first, logo_path=None):
     section("Income")
     for l in d["income"]:
         line(l["name"], l["amount"], l["prior"], l["budget"], l["variance"])
-    line("Total income", s["income"], s["prior_income"], bold=True, rule=True)
+    bt = d["budget_totals"]
+    line("Total income", s["income"], s["prior_income"], bt["income_budget"], bold=True, rule=True)
     section("Expenses")
     for l in d["expenses"]:
         line(l["name"], l["amount"], l["prior"], l["budget"], l["variance"])
-    line("Total expenses", s["expense"], s["prior_expense"], bold=True, rule=True)
-    line("Net income (loss)", s["net"], s["prior_net"], bold=True, rule=True)
+    line("Total expenses", s["expense"], s["prior_expense"], bt["expense_budget"], bold=True, rule=True)
+    line("Net income (loss)", s["net"], s["prior_net"], bt["net_budget"], bold=True, rule=True)
     first_col = 3.2 * inch
     soa = Table(rows, colWidths=[first_col] + [(width - first_col) / (len(hdr) - 1)] * (len(hdr) - 1),
                 repeatRows=1, hAlign="LEFT")

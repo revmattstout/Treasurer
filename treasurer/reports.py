@@ -220,9 +220,10 @@ def build_report(conn, month):
                conn.execute("SELECT name, monthly_budget FROM categories")}
 
     def lines(key):
+        want = "expense" if key == "expenses" else "income"
+        kinds = _kinds(conn)
         names = sorted(set(cur[key]) | set(prv[key]) | set(ytd[key]) |
-                       ({n for n, b in budgets.items() if b and key == "expenses"
-                         and _kinds(conn).get(n) == "expense"}))
+                       {n for n, b in budgets.items() if b and kinds.get(n) == want})
         out = []
         for n in names:
             b = budgets.get(n)
@@ -276,6 +277,7 @@ def build_report(conn, month):
             "prior_net": prv["net"],
             "ytd_income": ytd["total_income"], "ytd_expense": ytd["total_expense"],
             "ytd_net": ytd["net"],
+            **budget_totals(conn),
         },
         "giving": {
             "by_fund": [{"name": k, "amount": round(cur["giving_by_fund"].get(k, 0.0), 2),
@@ -371,9 +373,10 @@ def report_csv_text(conn, month):
     for l in rep["expenses"]:
         w.writerow(["Expense", l["name"], l["amount"], l["prior"], l["ytd"], l["budget"] or ""])
     s = rep["summary"]
-    w.writerow(["Total", "Income", s["income"], s["prior_income"], s["ytd_income"], ""])
-    w.writerow(["Total", "Expenses", s["expense"], s["prior_expense"], s["ytd_expense"], ""])
-    w.writerow(["Total", "Net", s["net"], s["prior_net"], s["ytd_net"], ""])
+    w.writerow(["Total", "Income", s["income"], s["prior_income"], s["ytd_income"], s["income_budget"] or ""])
+    w.writerow(["Total", "Expenses", s["expense"], s["prior_expense"], s["ytd_expense"], s["expense_budget"] or ""])
+    w.writerow(["Total", "Net", s["net"], s["prior_net"], s["ytd_net"],
+                s["net_budget"] if s["net_budget"] is not None else ""])
     w.writerow([])
     w.writerow(["Transactions"])
     w.writerow(["Date", "Description", "Amount", "Category", "Receipt", "Notes"])
@@ -470,3 +473,16 @@ def payout_suspects(conn, start=None, end=None):
         params.append(end)
     return [t for t in conn.execute(sql + " ORDER BY t.date", params).fetchall()
             if any(p in (t["description"] or "").upper() for p in pats)]
+
+
+def budget_totals(conn, months=1):
+    """Sum of the monthly budgets (times `months`): income, expenses, and net
+    (budgeted income minus budgeted expenses). None when nothing is budgeted."""
+    inc = conn.execute("SELECT SUM(monthly_budget) FROM categories WHERE kind='income' AND monthly_budget")\
+        .fetchone()[0]
+    exp = conn.execute("SELECT SUM(monthly_budget) FROM categories WHERE kind='expense' AND monthly_budget")\
+        .fetchone()[0]
+    if not inc and not exp:
+        return {"income_budget": None, "expense_budget": None, "net_budget": None}
+    inc, exp = round((inc or 0.0) * months, 2), round((exp or 0.0) * months, 2)
+    return {"income_budget": inc, "expense_budget": exp, "net_budget": round(inc - exp, 2)}

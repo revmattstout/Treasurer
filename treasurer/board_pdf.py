@@ -161,7 +161,7 @@ def _build(conn, month, org, logo_path, scale, narrative_chars, combine_funds, p
     def add_line(name, cur, prior, ytd, budget=None, variance=None, bold=False, rule=False):
         r = [name, money(cur), money(prior), money(ytd)]
         if has_budget:
-            r += [money(budget) if budget else "", money(variance) if variance is not None else ""]
+            r += [money(budget) if budget is not None else "", money(variance) if variance is not None else ""]
         rows.append(r)
         i = len(rows) - 1
         if bold:
@@ -182,12 +182,13 @@ def _build(conn, month, org, logo_path, scale, narrative_chars, combine_funds, p
     for l in income_cats:
         add_line(l["name"], l["amount"], l["prior"], l["ytd"], l.get("budget"),
                  None if not l.get("budget") else round(l["amount"] - l["budget"], 2))
-    add_line("Total income", s["income"], s["prior_income"], s["ytd_income"], bold=True, rule=True)
+    add_line("Total income", s["income"], s["prior_income"], s["ytd_income"], s["income_budget"], bold=True, rule=True)
     add_section("Expenses")
     for l in expense_cats:
         add_line(l["name"], l["amount"], l["prior"], l["ytd"], l.get("budget"), l.get("variance"))
-    add_line("Total expenses", s["expense"], s["prior_expense"], s["ytd_expense"], bold=True, rule=True)
-    add_line("Net income (loss)", s["net"], s["prior_net"], s["ytd_net"], bold=True, rule=True)
+    add_line("Total expenses", s["expense"], s["prior_expense"], s["ytd_expense"], s["expense_budget"],
+             bold=True, rule=True)
+    add_line("Net income (loss)", s["net"], s["prior_net"], s["ytd_net"], s["net_budget"], bold=True, rule=True)
 
     ncols = len(head_row)
     first = 2.4 * inch if has_budget else 3.4 * inch
