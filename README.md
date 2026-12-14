@@ -83,7 +83,7 @@ The bank statement only says "MOBILE DEPOSIT $350". Email a photo of the checks 
   - A photo Claude can't confirm is marked **check the photo** on the Checks page: open it, and delete it if any numbers show (or click **try blacking out again**).
   - Photos already on file when this was added are blacked out a few at a time by the background jobs.
   - Without the Anthropic API key, photos wait (marked **waiting to black out**) until it's set.
-  - Emailed photos still sit in the treasurer Gmail inbox until you delete them there.
+  - Once a check photo email is imported, the app moves that email to the treasurer Gmail's **Trash**, which Gmail empties after 30 days. Receipts, statements and other email are left alone. To keep check emails instead, set `TREASURER_EMAIL_KEEP_CHECK_EMAILS=1`. Copies in the **sender's** Sent folder aren't touched.
 - You can delete a photo once its checks are matched, and the names and amounts are kept.
 
 ### How online giving is counted

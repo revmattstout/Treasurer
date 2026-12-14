@@ -54,6 +54,27 @@ class FakeIMAP:
     def store(self, num, flags, value):
         self.seen.add(int(num))
 
+    # Gmail folders and moving to Trash
+    trashed = None
+
+    def list(self):
+        return "OK", [b'(\\HasNoChildren) "/" "INBOX"',
+                      b'(\\All \\HasNoChildren) "/" "[Gmail]/All Mail"',
+                      b'(\\HasNoChildren \\Trash) "/" "[Gmail]/Trash"']
+
+    def uid(self, command, *args):
+        if self.trashed is None:
+            self.trashed = []
+        if command == "SEARCH":
+            mid = args[-1].strip('"')
+            hits = [str(i + 1).encode() for i, raw in enumerate(self.messages)
+                    if mid.encode() in raw and (i + 1) not in [int(u) for u, _ in self.trashed]]
+            return "OK", [b" ".join(hits)]
+        if command == "MOVE":
+            self.trashed.append((args[0], args[1]))
+            return "OK", [b""]
+        raise AssertionError(command)
+
     def logout(self):
         pass
 

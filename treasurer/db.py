@@ -116,7 +116,9 @@ CREATE TABLE IF NOT EXISTS email_log (
     sender TEXT,
     subject TEXT,
     status TEXT NOT NULL,            -- processing | imported | rejected | no_attachments | error
-    detail TEXT
+    detail TEXT,
+    has_checks INTEGER NOT NULL DEFAULT 0,  -- carried photos of checks
+    trashed_at TEXT                  -- when the email was moved to Gmail's Trash
 );
 
 CREATE TABLE IF NOT EXISTS report_sends (
@@ -426,6 +428,12 @@ def init_db(conn):
                      ("redact_attempts", "INTEGER NOT NULL DEFAULT 0")):
         if col not in bcols:
             conn.execute(f"ALTER TABLE check_batches ADD COLUMN {col} {typ}")
+    ecols = {r[1] for r in conn.execute("PRAGMA table_info(email_log)")}
+    if "has_checks" not in ecols:
+        conn.execute("ALTER TABLE email_log ADD COLUMN has_checks INTEGER NOT NULL DEFAULT 0")
+        conn.execute("ALTER TABLE email_log ADD COLUMN trashed_at TEXT")
+        # Emails already imported: their log says "photo of checks, N checks read"
+        conn.execute("UPDATE email_log SET has_checks=1 WHERE detail LIKE '%photo of checks,%'")
     conn.commit()
 
 

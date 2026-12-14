@@ -37,7 +37,7 @@ def run_forever():
             conn = connect(app.config["DATABASE"])
             try:
                 s = mailbox.fetch_and_import(conn, app.config["RECEIPTS_DIR"])
-                if s.emails:
+                if s.emails or s.trashed:
                     log.info("Email check: %s", s.message())
                 for e in s.errors:
                     log.warning("Email import error: %s", e)

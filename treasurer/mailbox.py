@@ -67,11 +67,13 @@ class Summary:
     giving: int = 0
     checks: int = 0
     rejected: int = 0
+    trashed: int = 0
     errors: list = field(default_factory=list)
 
     def message(self):
         if not self.emails:
-            return "No new email."
+            return f"No new email; moved {self.trashed} check photo email(s) to Trash." if self.trashed \
+                else "No new email."
         parts = [f"Checked {self.emails} new email(s)"]
         for n, label in ((self.receipts, "receipt"), (self.checks, "check photo"),
                          (self.statements, "bank statement"),
@@ -80,6 +82,8 @@ class Summary:
                 parts.append(f"{n} {label}{'s' if n != 1 else ''}")
         if self.rejected:
             parts.append(f"{self.rejected} ignored (sender not allowed)")
+        if self.trashed:
+            parts.append(f"{self.trashed} check photo email{'s' if self.trashed != 1 else ''} moved to Trash")
         return ", ".join(parts) + "."
 
 
@@ -359,7 +363,7 @@ def process_message(conn, receipts_dir, raw, allowed, require_auth, summary):
                    # In a forwarded email, pictures shown in the body are part of the
                    # message (logos, product photos), not receipts of their own
                    if not (forwarded and embedded)]
-    found = False
+    found = has_checks = False
     for filename, data in attachments:
         found = True
         kind = classify(filename, subject, data)
@@ -380,12 +384,14 @@ def process_message(conn, receipts_dir, raw, allowed, require_auth, summary):
                 from .checks import add_batch
                 r = add_batch(conn, receipts_dir, filename, data, received, note, note=purpose)
                 summary.checks += 1
+                has_checks = True
                 results.append(f"{filename}: {_check_desc(r)}")
             elif kind == "receipt":
                 r = services.add_receipt_or_check(conn, receipts_dir, filename, data, use_ai=True,
                                                   purpose=purpose, received_date=received, source=note)
                 if r.get("is_check"):
                     summary.checks += 1
+                    has_checks = True
                     results.append(f"{filename}: {_check_desc(r)}")
                     continue
                 summary.receipts += 1
@@ -427,7 +433,61 @@ def process_message(conn, receipts_dir, raw, allowed, require_auth, summary):
         return True
     else:
         finish("error" if any(": error:" in r for r in results) else "imported", "\n".join(results))
+        if has_checks:
+            conn.execute("UPDATE email_log SET has_checks=1 WHERE id=?", (log_id,))
+            conn.commit()
     return True
+
+
+# ---------------------------------------------------------------- removing check photos from Gmail
+
+def keep_check_emails():
+    return os.environ.get("TREASURER_EMAIL_KEEP_CHECK_EMAILS") == "1"
+
+
+def _special_folder(imap, flag, fallback):
+    """Gmail's All Mail / Trash folder name (it differs by account language)."""
+    try:
+        typ, data = imap.list()
+    except Exception:
+        return fallback
+    for line in data or []:
+        if isinstance(line, bytes) and flag.encode() in line:
+            m = re.search(rb'"([^"]+)"\s*$', line) or re.search(rb'(\S+)\s*$', line)
+            if m:
+                return m.group(1).decode()
+    return fallback
+
+
+def trash_check_emails(conn, imap):
+    """Move emails whose check photos were imported to Gmail's Trash, so the
+    only copy of a check's account numbers isn't sitting in the inbox. (The
+    app keeps a blacked-out copy.) Gmail empties Trash after 30 days.
+    Returns how many emails were moved."""
+    rows = conn.execute("SELECT id, message_id FROM email_log WHERE has_checks=1 AND trashed_at IS NULL").fetchall()
+    if not rows:
+        return 0
+    all_mail = _special_folder(imap, "\\All", "[Gmail]/All Mail")
+    trash = _special_folder(imap, "\\Trash", "[Gmail]/Trash")
+    typ, _ = imap.select(f'"{all_mail}"')
+    if typ != "OK":
+        raise MailboxError(f"couldn't open {all_mail}")
+    moved = 0
+    for r in rows:
+        mid = r["message_id"]
+        uids = []
+        if mid.startswith("<"):
+            typ, data = imap.uid("SEARCH", None, "HEADER", "Message-ID", f'"{mid}"')
+            uids = data[0].split() if typ == "OK" and data and data[0] else []
+        for uid in uids:
+            typ, _ = imap.uid("MOVE", uid, f'"{trash}"')
+            if typ != "OK":
+                raise MailboxError("Gmail wouldn't move the email to Trash")
+        moved += 1 if uids else 0
+        # Not found means it was already deleted (or archived out of reach); either way, done
+        conn.execute("UPDATE email_log SET trashed_at=datetime('now') WHERE id=?", (r["id"],))
+        conn.commit()
+    return moved
 
 
 def fetch_and_import(conn, receipts_dir, imap_factory=imaplib.IMAP4_SSL):
@@ -465,6 +525,11 @@ def fetch_and_import(conn, receipts_dir, imap_factory=imaplib.IMAP4_SSL):
                     continue
                 if process_message(conn, receipts_dir, parts[0][1], c["allowed"], c["require_auth"], summary):
                     imap.store(num, "+FLAGS", "\\Seen")
+            if not keep_check_emails():
+                try:
+                    summary.trashed = trash_check_emails(conn, imap)
+                except (imaplib.IMAP4.error, OSError, MailboxError) as e:
+                    summary.errors.append(f"Couldn't move check photo emails to Trash: {e}")
         finally:
             try:
                 imap.logout()
@@ -490,7 +555,7 @@ def start_poller(app):
                 conn = connect(app.config["DATABASE"])
                 try:
                     s = fetch_and_import(conn, app.config["RECEIPTS_DIR"])
-                    if s.emails:
+                    if s.emails or s.trashed:
                         app.logger.info("Email check: %s", s.message())
                 finally:
                     conn.close()
