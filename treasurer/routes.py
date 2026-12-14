@@ -347,6 +347,19 @@ def redact_check_batch(batch_id):
     return redirect(_back() or url_for("main.checks_page"))
 
 
+@bp.route("/checks/batch/<int:batch_id>/to-receipt", methods=["POST"])
+def check_batch_to_receipt(batch_id):
+    from .checks import move_to_receipts
+    r = move_to_receipts(get_db(), current_app.config["RECEIPTS_DIR"], batch_id)
+    if r is None:
+        abort(404)
+    if r.get("id"):
+        flash("Moved to Receipts" + (", and matched to the bank charge." if r["matched"] else "."), "success")
+        return redirect(url_for("main.receipts"))
+    flash("Removed from Checks, but the photo file was missing, so no receipt was added.", "error")
+    return redirect(url_for("main.checks_page"))
+
+
 @bp.route("/checks/batch/<int:batch_id>/delete", methods=["POST"])
 def delete_check_batch(batch_id):
     conn = get_db()

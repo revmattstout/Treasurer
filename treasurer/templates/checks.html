@@ -98,6 +98,8 @@
       {% elif rows %}
         <form method="post" action="{{ url_for('main.match_check_batch', batch_id=b.id) }}" class="inline">{{ csrf() }}<input type="hidden" name="back" value="{{ back }}"><input type="hidden" name="transaction_id" value=""><button class="link small">unmatch</button></form>
       {% endif %}
+        <form method="post" action="{{ url_for('main.check_batch_to_receipt', batch_id=b.id) }}" class="inline" onsubmit="return confirm('This photo isn\u2019t checks? Move it to Receipts?')">{{ csrf() }}<button class="link small">not checks: move to Receipts</button></form>
+        ·
         <form method="post" action="{{ url_for('main.delete_check_batch', batch_id=b.id) }}" class="inline" onsubmit="return confirm('Delete this photo and its checks?')">{{ csrf() }}<button class="link small" style="color:var(--bad)">delete photo</button></form>
       </div>
     </div>

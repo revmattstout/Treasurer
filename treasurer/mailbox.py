@@ -135,7 +135,11 @@ def classify(filename, subject, data):
         return "bank"
     if ext in (".pdf", ".jpg", ".jpeg", ".png", ".heic", ".webp", ".gif"):
         subj = (subject or "").lower()
-        if re.search(r"\b(checks?|cheques?|deposit(s|ed|ing)?)\b", subj) and "statement" not in subj:
+        # "Deposit" means checks going to the bank, but not a security deposit,
+        # a refund or a receipt (those are receipts; a photo that turns out to be
+        # checks is still caught when Claude reads the receipt)
+        not_checks = re.search(r"\b(statement|security|refund(s|ed)?|receipts?)\b", subj)
+        if re.search(r"\b(checks?|cheques?|deposit(s|ed|ing)?)\b", subj) and not not_checks:
             return "check"
         if ext == ".pdf" and _has(hint, ("statement",)):
             return "bank"

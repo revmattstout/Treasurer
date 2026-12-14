@@ -178,3 +178,39 @@ def allocation(conn, start, end):
             "WHERE t.date BETWEEN ? AND ? AND c.amount IS NOT NULL GROUP BY t.id, c.kind", (start, end)):
         out.setdefault(r["id"], {"gift": 0.0, "rent": 0.0, "deposit": 0.0, "other": 0.0})[r["kind"]] += r["amt"]
     return out
+
+
+def move_to_receipts(conn, folder, batch_id):
+    """A photo filed under Checks that isn't checks (e.g. a refund receipt):
+    file it as a receipt instead, and undo any deposit matches it made.
+    Returns the add_receipt result, or None if the photo isn't found."""
+    import os as _os
+    from .categorize import apply_rules
+    from .services import add_receipt
+    b = conn.execute("SELECT * FROM check_batches WHERE id=?", (batch_id,)).fetchone()
+    if not b:
+        return None
+    try:
+        with open(_os.path.join(folder, b["stored_name"]), "rb") as f:
+            data = f.read()
+    except FileNotFoundError:
+        data = None
+    txs = [r[0] for r in conn.execute("SELECT DISTINCT transaction_id FROM checks WHERE batch_id=? "
+                                      "AND transaction_id IS NOT NULL", (batch_id,))]
+    conn.execute("DELETE FROM checks WHERE batch_id=?", (batch_id,))
+    conn.execute("DELETE FROM check_batches WHERE id=?", (batch_id,))
+    for t in txs:
+        # The deposit was categorized only because of this photo: let the rules decide again
+        if not conn.execute("SELECT 1 FROM checks WHERE transaction_id=?", (t,)).fetchone():
+            conn.execute("UPDATE transactions SET category=NULL, category_source=NULL "
+                         "WHERE id=? AND category_source='check'", (t,))
+    conn.commit()
+    if txs:
+        apply_rules(conn)
+    res = {"id": None, "read": False, "error": "photo no longer on file", "matched": False}
+    if data is not None:
+        ext = _os.path.splitext(b["stored_name"])[1]
+        base = _os.path.splitext(b["original_name"])[0]
+        res = add_receipt(conn, folder, base + ext, data, use_ai=True, purpose=b["note"], force=True)
+        _os.remove(_os.path.join(folder, b["stored_name"]))
+    return res

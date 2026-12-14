@@ -116,7 +116,7 @@ def add_receipt_or_check(conn, receipts_dir, filename, data, use_ai=True, purpos
     return res
 
 
-def add_receipt(conn, receipts_dir, filename, data, use_ai=True, purpose=None):
+def add_receipt(conn, receipts_dir, filename, data, use_ai=True, purpose=None, force=False):
     """Store a receipt, read it with Claude if enabled, and try to match it.
 
     Raises ImportError_ for unsupported file types. Returns a dict with the
@@ -132,7 +132,7 @@ def add_receipt(conn, receipts_dir, filename, data, use_ai=True, purpose=None):
         cats = [r["name"] for r in conn.execute("SELECT name FROM categories WHERE kind='expense' ORDER BY name")]
         try:
             info = ai.read_receipt(data, mime, cats)
-            if info.document_type == "check":
+            if info.document_type == "check" and not force:
                 return {"is_check": True}
             fields.update(vendor=info.vendor, amount=abs(info.total) if info.total is not None else None,
                           category=info.category, purpose=purpose or info.purpose)
