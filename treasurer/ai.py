@@ -158,6 +158,63 @@ def read_checks(data: bytes, mime: str) -> CheckPhoto:
     return result
 
 
+# ---------------------------------------------------------------- check redaction
+
+class Box(BaseModel):
+    x0: float = Field(description="Left edge as a fraction of the image width (0 = left, 1 = right)")
+    y0: float = Field(description="Top edge as a fraction of the image height (0 = top, 1 = bottom)")
+    x1: float = Field(description="Right edge as a fraction of the image width")
+    y1: float = Field(description="Bottom edge as a fraction of the image height")
+
+
+class CheckRegion(BaseModel):
+    check: Box = Field(description="The whole check (or deposit slip), edge to edge")
+    micr: Optional[Box] = Field(default=None, description=(
+        "The line of bank numbers printed in magnetic ink along the check's bottom edge "
+        "(routing number, account number and check number), or null if it isn't in the picture"))
+
+
+class NumberLocations(BaseModel):
+    checks: List[CheckRegion] = Field(description="Every check or deposit slip in the image")
+    other: List[Box] = Field(default_factory=list, description=(
+        "Any other place a bank account number or routing number appears, e.g. handwritten or "
+        "printed on a deposit slip or the back of a check"))
+
+
+class RedactionCheck(BaseModel):
+    numbers_visible: bool = Field(description="True if any digits of a bank account or routing number "
+                                              "can still be read anywhere in the image")
+    remaining: List[Box] = Field(default_factory=list, description="Where those digits are still visible")
+
+
+def locate_bank_numbers(jpeg: bytes) -> NumberLocations:
+    """Find the bank account and routing numbers on a photo of checks, so they
+    can be blacked out. Only positions are returned, never the numbers."""
+    system = (
+        "You help a nonprofit treasurer protect donors' bank details. Given a photo of paper checks "
+        "being deposited, report WHERE each check is and where its bank routing and account numbers "
+        "are, as boxes in fractions of the image size. Do not transcribe any of the numbers. "
+        "Make the boxes generous: they will be painted solid black, and missing a digit is worse "
+        "than covering a little extra."
+    )
+    content = [_file_block(jpeg, "image/jpeg"),
+               {"type": "text", "text": "Locate every check and its routing/account number line."}]
+    return _parse(content, NumberLocations, system, effort="high", max_tokens=8000, timeout=120.0)
+
+
+def verify_redacted(jpeg: bytes) -> RedactionCheck:
+    """Second look after blacking out: can any account or routing digits still be read?"""
+    system = (
+        "You check that bank account and routing numbers were fully blacked out on a photo of "
+        "checks. Look closely, especially along each check's bottom edge. Report whether any "
+        "digits of a routing or account number are still readable, and where. Do not transcribe "
+        "them. Ordinary check numbers in the top corner, amounts, dates, names and addresses are fine."
+    )
+    content = [_file_block(jpeg, "image/jpeg"),
+               {"type": "text", "text": "Are any routing or account number digits still visible?"}]
+    return _parse(content, RedactionCheck, system, effort="high", max_tokens=4000, timeout=120.0)
+
+
 # ---------------------------------------------------------------- PDF statements
 
 class StatementLine(BaseModel):

@@ -35,7 +35,7 @@ def test_batch_matches_one_deposit_and_names_donors(app, client, fake_reader):
     fake_reader.append([C(payer="Mary Smith", amount=200, date="2026-09-07", check_number="1041", memo="Wesley"),
                         C(payer="First UMC Valdosta", amount=150, date="2026-09-08", check_number="88", memo=None)])
     r = add(app, conn, "2026-09-09")
-    assert r == {"batch_id": r["batch_id"], "checks": 2, "matched": 2, "error": None}
+    assert (r["checks"], r["matched"], r["error"]) == (2, 2, None)
     tx = conn.execute("SELECT DISTINCT t.description, t.amount FROM checks c "
                       "JOIN transactions t ON t.id=c.transaction_id").fetchall()
     assert [tuple(t) for t in tx] == [("MOBILE DEPOSIT", 350.0)]

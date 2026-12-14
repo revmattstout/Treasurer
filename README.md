@@ -79,7 +79,12 @@ The bank statement only says "MOBILE DEPOSIT $350". Email a photo of the checks 
 **Privacy:**
 
 - Donor names appear in the app and in the CSV attachment. The email body only shows totals.
-- Check photos show bank account numbers. They're stored behind the app's password. You can delete a photo once its checks are matched, and the names and amounts are kept.
+- **Account numbers are blacked out.** Before a check photo is saved, Claude finds the routing and account number line along the bottom of each check and the app paints over it in solid black. Claude then looks again, and covers anything still showing. Only the blacked-out copy is kept, and the photo's hidden details (such as where it was taken) are removed. iPhone HEIC photos work too.
+  - A photo Claude can't confirm is marked **check the photo** on the Checks page: open it, and delete it if any numbers show (or click **try blacking out again**).
+  - Photos already on file when this was added are blacked out a few at a time by the background jobs.
+  - Without the Anthropic API key, photos wait (marked **waiting to black out**) until it's set.
+  - Emailed photos still sit in the treasurer Gmail inbox until you delete them there.
+- You can delete a photo once its checks are matched, and the names and amounts are kept.
 
 ### How online giving is counted
 

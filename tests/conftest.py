@@ -26,3 +26,12 @@ def client(app):
 def sample(name):
     with open(os.path.join(SAMPLES, name), "rb") as f:
         return f.read()
+
+
+@pytest.fixture(autouse=True)
+def no_real_redaction_calls(monkeypatch):
+    """Tests never call Claude: finding and checking account numbers is faked
+    (nothing found, nothing visible) unless a test sets its own."""
+    from treasurer import ai
+    monkeypatch.setattr(ai, "locate_bank_numbers", lambda jpeg: ai.NumberLocations(checks=[], other=[]))
+    monkeypatch.setattr(ai, "verify_redacted", lambda jpeg: ai.RedactionCheck(numbers_visible=False, remaining=[]))

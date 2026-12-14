@@ -29,7 +29,7 @@ def run_forever():
     log.info("Background jobs started (email every %s s, report check every %s s)",
              email_every, REPORT_CHECK_SECONDS)
     time.sleep(STARTUP_DELAY_SECONDS)
-    next_email = next_report = next_bank = next_pco = 0.0
+    next_email = next_report = next_bank = next_pco = next_redact = 0.0
     while True:
         now = time.monotonic()
         if email_every and mailbox.config_status()["configured"] and now >= next_email:
@@ -75,6 +75,15 @@ def run_forever():
                 log.exception("Planning Center sync crashed")
             finally:
                 conn.close()
+        if now >= next_redact:
+            # Black out account numbers on check photos still waiting (a few at a time)
+            try:
+                from . import redact
+                n = redact.run_backfill_once(app, log)
+            except Exception:
+                log.exception("Check photo blackout crashed")
+                n = 0
+            next_redact = now + (60 if n else 10 * 60)
         if mailer.configured() and now >= next_report:
             next_report = now + REPORT_CHECK_SECONDS
             conn = connect(app.config["DATABASE"])

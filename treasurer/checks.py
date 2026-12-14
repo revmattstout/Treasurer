@@ -15,6 +15,7 @@ imported, so the photo can arrive before or after the statement.
 Checks whose memo mentions rent (or whose writer already pays rent online)
 are counted as Student Housing Rent rather than gifts.
 """
+import os
 from datetime import date, timedelta
 
 from . import ai
@@ -47,19 +48,35 @@ def add_batch(conn, folder, filename, data, received_date=None, source=None, not
     mime = mime_for(filename)
     if not mime:
         raise ValueError("unsupported file type (use JPG, PNG, PDF, WEBP or HEIC)")
-    stored = store_file(folder, filename, data)
+    from . import redact
     received_date = received_date or date.today().isoformat()
+    # Read the checks from the full photo first (HEIC converted so Claude can read it)
     items, error = [], None
-    if use_ai and ai.enabled() and mime != "image/heic":
+    readable, readable_mime = redact.readable(data, mime)
+    if use_ai and ai.enabled() and readable_mime != "image/heic":
         try:
-            items = ai.read_checks(data, mime).checks
+            items = ai.read_checks(readable, readable_mime).checks
         except ai.AIError as e:
             error = str(e)
     elif not ai.enabled():
         error = "Claude isn't turned on, so enter the checks by hand."
+    # Then black out the account and routing numbers; only that version is kept
+    keep, ext, status, rnote, attempts = data, os.path.splitext(filename.lower())[1], None, None, 0
+    if ai.enabled():
+        try:
+            keep, ext, status, rnote = redact.redact(data, mime)
+        except redact.RedactError as e:
+            status = redact.NEEDS_REVIEW
+            rnote = f"Couldn't black out the account numbers: {e}. Look at the photo, and delete it if they show."
+        except ai.AIError as e:
+            attempts, rnote = 1, f"Waiting to try again: {e}"
+    else:
+        rnote = "Waiting for Claude to be turned on to black out the account numbers."
+    stored = store_file(folder, "photo" + ext, keep)
     cur = conn.execute(
-        "INSERT INTO check_batches(original_name, stored_name, received_date, source, note, read_error) "
-        "VALUES (?,?,?,?,?,?)", (filename, stored, received_date, source, note, error))
+        "INSERT INTO check_batches(original_name, stored_name, received_date, source, note, read_error, "
+        "redacted, redaction_note, redact_attempts) VALUES (?,?,?,?,?,?,?,?,?)",
+        (filename, stored, received_date, source, note, error, status, rnote, attempts))
     batch_id = cur.lastrowid
     from .importers import parse_date
     for c in items:
@@ -73,7 +90,8 @@ def add_batch(conn, folder, filename, data, received_date=None, source=None, not
              c.memo, guess_kind(conn, c.payer, c.memo)))
     conn.commit()
     matched = match_batch(conn, batch_id)
-    return {"batch_id": batch_id, "checks": len(items), "matched": matched, "error": error}
+    return {"batch_id": batch_id, "checks": len(items), "matched": matched, "error": error,
+            "redacted": status, "redaction_note": rnote}
 
 
 def _window(conn, batch_id):

@@ -225,9 +225,13 @@ def upload_checks():
             continue
         msg = f"{f.filename}: read {r['checks']} check(s)"
         msg += "; matched to a bank deposit." if r["matched"] else "; the deposit isn't on a bank statement yet."
+        if r.get("redacted") == 1:
+            msg += " Account numbers blacked out."
         flash(msg, "success")
         if r["error"]:
             flash(f"{f.filename}: {r['error']}", "error")
+        if r.get("redacted") == 0:
+            flash(f"{f.filename}: {r['redaction_note']}", "error")
     return redirect(url_for("main.checks_page"))
 
 
@@ -324,6 +328,23 @@ def check_file(batch_id):
     if not r:
         abort(404)
     return send_from_directory(current_app.config["RECEIPTS_DIR"], r["stored_name"])
+
+
+@bp.route("/checks/batch/<int:batch_id>/redact", methods=["POST"])
+def redact_check_batch(batch_id):
+    from . import ai, redact
+    conn = get_db()
+    if not ai.enabled():
+        flash("Claude isn't turned on, so the account numbers can't be blacked out.", "error")
+        return redirect(_back() or url_for("main.checks_page"))
+    conn.execute("UPDATE check_batches SET redact_attempts=0 WHERE id=?", (batch_id,))
+    status = redact.redact_batch(conn, current_app.config["RECEIPTS_DIR"], batch_id)
+    if status == redact.DONE:
+        flash("Account numbers blacked out.", "success")
+    else:
+        flash("Still couldn't confirm the account numbers are covered. Open the photo, and delete it if they show.",
+              "error")
+    return redirect(_back() or url_for("main.checks_page"))
 
 
 @bp.route("/checks/batch/<int:batch_id>/delete", methods=["POST"])

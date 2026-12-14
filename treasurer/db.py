@@ -72,6 +72,9 @@ CREATE TABLE IF NOT EXISTS check_batches (
     source TEXT,                     -- e.g. "emailed by x@y.com" or "uploaded"
     note TEXT,
     read_error TEXT,
+    redacted INTEGER,                -- account numbers blacked out: NULL waiting, 1 done, 0 needs a look
+    redaction_note TEXT,
+    redact_attempts INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -417,6 +420,12 @@ def init_db(conn):
                      "REFERENCES transactions(id) ON DELETE CASCADE")
     if "kind" not in {r[1] for r in conn.execute("PRAGMA table_info(rent_payments)")}:
         conn.execute("ALTER TABLE rent_payments ADD COLUMN kind TEXT NOT NULL DEFAULT 'rent'")
+    bcols = {r[1] for r in conn.execute("PRAGMA table_info(check_batches)")}
+    # Photos already on file start as "waiting" and are blacked out by the background jobs
+    for col, typ in (("redacted", "INTEGER"), ("redaction_note", "TEXT"),
+                     ("redact_attempts", "INTEGER NOT NULL DEFAULT 0")):
+        if col not in bcols:
+            conn.execute(f"ALTER TABLE check_batches ADD COLUMN {col} {typ}")
     conn.commit()
 
 

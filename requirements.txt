@@ -6,3 +6,5 @@ gunicorn>=22.0
 reportlab>=4.2
 cryptography>=42
 pytest>=8.0
+pillow>=10
+pillow-heif>=0.16

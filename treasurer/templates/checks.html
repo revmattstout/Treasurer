@@ -34,6 +34,12 @@
           {% else %}<span class="chip warn">deposit not found yet</span>{% endif %}
         </div>
       </div>
+      <div class="small" style="margin-top:4px">
+        {% if b.redacted == 1 %}<span class="chip ok">■ account numbers blacked out</span>
+        {% elif b.redacted == 0 %}<span class="chip warn">⚠ check the photo</span> <span class="muted">{{ b.redaction_note }}</span>
+          <form method="post" action="{{ url_for('main.redact_check_batch', batch_id=b.id) }}" class="inline">{{ csrf() }}<input type="hidden" name="back" value="{{ back }}"><button class="link small">try blacking out again</button></form>
+        {% else %}<span class="chip warn">waiting to black out account numbers</span>{% if b.redaction_note %} <span class="muted">{{ b.redaction_note }}</span>{% endif %}{% endif %}
+      </div>
       {% if b.read_error %}<p class="small neg" style="margin:6px 0">{{ b.read_error }}</p>{% endif %}
 
       <div class="table-scroll">
@@ -100,5 +106,5 @@
 {% else %}
 <div class="panel muted">No check photos yet. Email a photo of the checks you're depositing with “deposit” in the subject, or <a href="{{ url_for('main.upload') }}#checks">upload one</a>.</div>
 {% endfor %}
-<p class="small muted">Photos of checks show bank account numbers. They're stored only here, behind the app's password, and Claude is told not to copy those numbers. You can delete a photo once its checks are matched; the names and amounts stay.</p>
+<p class="small muted">The bank routing and account numbers along the bottom of each check are blacked out before a photo is saved, and the hidden photo details (such as where it was taken) are removed. Only the blacked-out copy is kept. Photos marked “check the photo” couldn't be confirmed: open them, and delete any where numbers still show. You can delete a photo once its checks are matched; the names and amounts stay. Emailed photos also stay in the treasurer inbox until you delete them there.</p>
 {% endblock %}

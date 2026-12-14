@@ -116,6 +116,8 @@ def create_app(test_config=None):
         start_sync_thread(app)
         from .planning_center import start_sync_thread as start_pco_thread
         start_pco_thread(app)
+        from .redact import start_thread as start_redaction_thread
+        start_redaction_thread(app)
         if mailer_configured():
             start_scheduler(app)
 
