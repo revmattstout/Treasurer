@@ -325,6 +325,7 @@ def deposit_status(conn, stays, today=None):
         status = "owed"
     return {"name": last["name"], "resident_id": last["id"], "unit": last["unit"], "room": last["room"],
             "move_in": min(s["move_in"] for s in stays), "move_out": last["move_out"] if moved_out else None,
+            "moved_in": min(s["move_in"] for s in stays) <= today,
             "due": due, "paid": paid, "prepaid": prepaid, "payments": pays, "held": held,
             "refunded": refunded, "refund_date": refund_date,
             "kept": round(paid - refunded, 2) if refund_date else 0.0,
@@ -337,7 +338,10 @@ def deposits_overview(conn, today=None):
     rows.sort(key=lambda r: (order.get(r["status"], 9), r["unit"], r["room"]))
     return {
         "rows": rows,
-        "owed": [r for r in rows if r["status"] in ("owed", "partial")],
+        # Owed: living here and not paid. Students moving in later whose deposit
+        # hasn't come in yet are tracked here (awaiting) but not reported as owing.
+        "owed": [r for r in rows if r["status"] in ("owed", "partial") and r["moved_in"]],
+        "awaiting": [r for r in rows if r["status"] in ("owed", "partial") and not r["moved_in"]],
         "refunds_due": [r for r in rows if r["status"] == "refund due"],
         "held_total": round(sum(r["held"] for r in rows), 2),
         "held_count": sum(1 for r in rows if r["held"] > 0.004),

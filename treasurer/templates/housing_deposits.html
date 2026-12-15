@@ -16,7 +16,7 @@
 <div class="stats" style="margin-top:14px">
   <div class="stat"><div class="label">Deposits held</div><div class="value">{{ o.held_total|money }}</div><div class="sub">for {{ o.held_count }} resident{{ 's' if o.held_count != 1 }}</div></div>
   <div class="stat"><div class="label">Refunds due</div><div class="value {{ 'neg' if o.refunds_due }}">{{ o.refunds_due|length }}</div><div class="sub">{{ o.refund_due_total|money }}</div></div>
-  <div class="stat"><div class="label">Not paid yet</div><div class="value {{ 'neg' if o.owed }}">{{ o.owed|length }}</div><div class="sub">residents</div></div>
+  <div class="stat"><div class="label">Not paid yet</div><div class="value {{ 'neg' if o.owed }}">{{ o.owed|length }}</div><div class="sub">living here{% if o.awaiting %} · {{ o.awaiting|length }} moving in later{% endif %}</div></div>
 </div>
 
 {% if o.refunds_due %}
@@ -54,6 +54,7 @@
     <td class="num">{{ r.due|money }}</td>
     <td class="num">{{ r.paid|money }}</td>
     <td>{% if r.status == 'held' %}<span class="chip ok">✓ paid · held</span>
+        {% elif r.status in ('owed', 'partial') and not r.moved_in %}<span class="chip">waiting{{ ' · partly paid' if r.status == 'partial' }}</span> <span class="small muted">moves in {{ r.move_in }}</span>
         {% elif r.status == 'owed' %}<span class="chip warn">not paid</span>
         {% elif r.status == 'partial' %}<span class="chip warn">partly paid</span>
         {% elif r.status == 'refund due' %}<span class="chip warn">refund due</span>

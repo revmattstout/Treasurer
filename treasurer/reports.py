@@ -457,12 +457,16 @@ def housing_section(conn, month):
     from .housing import deposits_overview, rent_roll
     roll = rent_roll(conn, month)
     dep = deposits_overview(conn)
+    # Only students who had moved in by the end of the report month (and by
+    # today) are reported as owing a deposit
+    cutoff = min(month_bounds(month)[1], date.today().isoformat())
+    owed = [r for r in dep["owed"] if r["move_in"] <= cutoff]
     totals = period_totals(conn, *month_bounds(month))
     return {
         "deposits_received": totals["deposits_received"], "deposits_refunded": totals["deposits_refunded"],
         "deposits_held": dep["held_total"], "deposits_held_count": dep["held_count"],
-        "deposit_refunds_due": len(dep["refunds_due"]), "deposits_owed": len(dep["owed"]),
-        "deposits_owed_names": [r["name"] for r in dep["owed"]],
+        "deposit_refunds_due": len(dep["refunds_due"]), "deposits_owed": len(owed),
+        "deposits_owed_names": [r["name"] for r in owed],
         "refunds_due_names": [r["name"] for r in dep["refunds_due"]],
         "expected": roll["expected"], "occupied": roll["occupied"], "rooms": roll["rooms"],
         "paid_count": roll["paid_count"], "behind_count": len(roll["behind"]), "owed": roll["owed"],
