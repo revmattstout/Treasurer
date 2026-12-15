@@ -92,9 +92,12 @@ The bank statement only says "MOBILE DEPOSIT $350". Email a photo of the checks 
 
 - Mortgage
 - Electric Bill
+- Gas Bill
 - City Utilities
 - Internet
 - Insurance
+- Lawn Care
+- Exterminator
 - Repairs
 - Other Facilities
 
@@ -105,14 +108,17 @@ Bank descriptions are filed automatically:
 | Bank description | Line |
 | --- | --- |
 | GEORGIA POWER | Electric Bill |
+| ATMOS, NATURAL GAS | Gas Bill |
 | CITY OF VALDOSTA, WATER | City Utilities |
 | SPECTRUM, AT&T, COMCAST | Internet |
 | MORTGAGE | Mortgage |
 | CHURCH MUTUAL, BROTHERHOOD MUTUAL | Insurance |
+| LAWN | Lawn Care |
+| TERMINIX, ORKIN, PEST | Exterminator |
 | HOME DEPOT, LOWE'S | Repairs |
-| ATMOS, anything else | Other Facilities |
+| anything else | Other Facilities |
 
-**Monthly bills:** Mortgage, Electric Bill, City Utilities, Internet and Insurance are marked **Monthly bill** in Settings.
+**Monthly bills:** Mortgage, Electric Bill, Gas Bill, City Utilities, Internet and Insurance are marked **Monthly bill** in Settings.
 
 - **Report page:** a **Monthly bills** table shows each bill as paid (with the dates), not paid yet (the month isn't over), or not paid.
 - **Board PDF:** shows "Monthly bills paid: 4 of 5", followed by the names of any unpaid bills.

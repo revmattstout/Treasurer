@@ -10,7 +10,8 @@ from treasurer.db import connect, groups, init_db, set_setting
 from treasurer.reports import build_report, report_csv_text, top_level
 from conftest import sample
 
-KIDS = ["Mortgage", "Electric Bill", "City Utilities", "Internet", "Insurance", "Repairs", "Other Facilities"]
+KIDS = ["Mortgage", "Electric Bill", "Gas Bill", "City Utilities", "Internet", "Insurance", "Lawn Care",
+        "Exterminator", "Repairs", "Other Facilities"]
 
 
 def load(client):
@@ -22,11 +23,11 @@ def test_new_database_has_the_subcategories(app):
     conn = connect(app.config["DATABASE"])
     assert groups(conn) == {"Facilities & Utilities": KIDS}
     bills = [r[0] for r in conn.execute("SELECT name FROM categories WHERE monthly_bill=1 ORDER BY sort")]
-    assert bills == ["Mortgage", "Electric Bill", "City Utilities", "Internet", "Insurance"]
+    assert bills == ["Mortgage", "Electric Bill", "Gas Bill", "City Utilities", "Internet", "Insurance"]
     rules = dict(conn.execute("SELECT pattern, category FROM rules WHERE pattern IN "
                               "('GEORGIA POWER','CITY OF VALDOSTA','SPECTRUM','ATMOS','HOME DEPOT')").fetchall())
     assert rules == {"GEORGIA POWER": "Electric Bill", "CITY OF VALDOSTA": "City Utilities",
-                     "SPECTRUM": "Internet", "ATMOS": "Other Facilities", "HOME DEPOT": "Repairs"}
+                     "SPECTRUM": "Internet", "ATMOS": "Gas Bill", "HOME DEPOT": "Repairs"}
 
 
 def test_existing_data_is_refiled(app):
@@ -41,7 +42,7 @@ def test_existing_data_is_refiled(app):
     conn.execute("UPDATE rules SET category='Facilities & Utilities' WHERE category IN "
                  "('Electric Bill','City Utilities','Internet','Other Facilities','Mortgage')")
     conn.execute("DELETE FROM rules WHERE pattern='MORTGAGE'")
-    conn.execute("DELETE FROM settings WHERE key='facilities_subcategories_v1'")
+    conn.execute("DELETE FROM settings WHERE key IN ('facilities_subcategories_v1','facilities_subcategories_v2')")
     for i, (desc, cat, src) in enumerate([("GEORGIA POWER BILL PAY", "Facilities & Utilities", "rule"),
                                           ("CITY OF VALDOSTA UTIL", "Facilities & Utilities", "rule"),
                                           ("FIRST BANK MORTGAGE PMT", "Facilities & Utilities", "manual"),
@@ -55,11 +56,11 @@ def test_existing_data_is_refiled(app):
     init_db(conn)
     cats = dict(conn.execute("SELECT description, category FROM transactions").fetchall())
     assert cats == {"GEORGIA POWER BILL PAY": "Electric Bill", "CITY OF VALDOSTA UTIL": "City Utilities",
-                    "FIRST BANK MORTGAGE PMT": "Mortgage", "LAWN SERVICE": "Other Facilities",
+                    "FIRST BANK MORTGAGE PMT": "Mortgage", "LAWN SERVICE": "Lawn Care",
                     "HOME DEPOT 0123": "Repairs"}
     # Hand-picked categories stay hand-picked
     assert conn.execute("SELECT category_source FROM transactions WHERE description='LAWN SERVICE'").fetchone()[0] == "manual"
-    assert conn.execute("SELECT category FROM receipts").fetchone()[0] == "Other Facilities"
+    assert conn.execute("SELECT category FROM receipts").fetchone()[0] == "Other Facilities"  # no transaction
     fu = conn.execute("SELECT kind, monthly_budget FROM categories WHERE name='Facilities & Utilities'").fetchone()
     assert tuple(fu) == ("group", None)
     assert conn.execute("SELECT monthly_budget FROM categories WHERE name='Other Facilities'").fetchone()[0] == 450
@@ -75,14 +76,14 @@ def test_report_shows_the_heading_and_bills(app, client):
     rep = build_report(conn, "2026-10")
     names = [l["name"] for l in rep["expenses"]]
     i = names.index("Facilities & Utilities")
-    assert names[i + 1:i + 8] == KIDS
+    assert names[i + 1:i + 1 + len(KIDS)] == KIDS
     head = rep["expenses"][i]
     assert head["is_group"] and head["amount"] == 198.41 and head["budget"] == 250
     assert rep["expenses"][i + 2]["level"] == 1 and rep["expenses"][i + 2]["amount"] == 198.41
     # Totals count each dollar once
     assert round(sum(l["amount"] for l in top_level(rep["expenses"])), 2) == rep["summary"]["expense"]
     bills = {b["name"]: b["status"] for b in rep["bills"]}
-    assert bills == {"Mortgage": "not paid", "Electric Bill": "paid", "City Utilities": "not paid",
+    assert bills == {"Mortgage": "not paid", "Electric Bill": "paid", "Gas Bill": "not paid", "City Utilities": "not paid",
                      "Internet": "not paid", "Insurance": "not paid"}
     page = client.get("/reports/2026-10").data.decode()
     assert '<tr class="group"><td>Facilities &amp; Utilities</td>' in page
@@ -102,7 +103,7 @@ def test_board_pdf_has_the_heading_and_bill_count(app, client):
         text = "\n".join(p.extract_text() or "" for p in d.pages)
     for n in ["Facilities & Utilities"] + KIDS:
         assert n in text
-    assert "Monthly bills paid 1 of 5" in text
+    assert "Monthly bills paid 1 of 6" in text
     assert "GEORGIA POWER" not in text   # bill names only, no payees
 
 
@@ -134,3 +135,22 @@ def test_bill_not_yet_due_in_current_month(app):
     conn = connect(app.config["DATABASE"])
     rep = build_report(conn, date.today().strftime("%Y-%m"))
     assert {b["status"] for b in rep["bills"]} == {"not yet"}
+
+
+def test_added_subcategories_take_over_matching_rows(app):
+    conn = connect(app.config["DATABASE"])
+    conn.execute("PRAGMA foreign_keys = OFF")
+    conn.execute("DELETE FROM categories WHERE name IN ('Gas Bill','Lawn Care','Exterminator')")
+    conn.execute("UPDATE rules SET category='Other Facilities' WHERE category IN ('Gas Bill','Lawn Care','Exterminator')")
+    conn.execute("DELETE FROM settings WHERE key='facilities_subcategories_v2'")
+    for i, desc in enumerate(("ATMOS ENERGY", "TERMINIX 555", "GREEN LAWN CO", "ACE HARDWARE")):
+        conn.execute("INSERT INTO transactions(date, description, amount, category, fingerprint) "
+                     "VALUES ('2026-11-05', ?, -50, 'Other Facilities', ?)", (desc, f"g{i}"))
+    conn.commit()
+    conn.execute("PRAGMA foreign_keys = ON")
+    init_db(conn)
+    cats = dict(conn.execute("SELECT description, category FROM transactions").fetchall())
+    assert cats == {"ATMOS ENERGY": "Gas Bill", "TERMINIX 555": "Exterminator", "GREEN LAWN CO": "Lawn Care",
+                    "ACE HARDWARE": "Other Facilities"}
+    assert groups(conn)["Facilities & Utilities"] == KIDS
+    assert conn.execute("SELECT category FROM rules WHERE pattern='ATMOS'").fetchone()[0] == "Gas Bill"

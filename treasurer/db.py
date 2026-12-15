@@ -444,6 +444,9 @@ def init_db(conn):
     if not get_setting(conn, "facilities_subcategories_v1"):
         _facilities_subcategories(conn)
         set_setting(conn, "facilities_subcategories_v1", "1")
+    if not get_setting(conn, "facilities_subcategories_v2"):
+        _facilities_more(conn)
+        set_setting(conn, "facilities_subcategories_v2", "1")
     ecols = {r[1] for r in conn.execute("PRAGMA table_info(email_log)")}
     if "has_checks" not in ecols:
         conn.execute("ALTER TABLE email_log ADD COLUMN has_checks INTEGER NOT NULL DEFAULT 0")
@@ -593,6 +596,47 @@ def _facilities_subcategories(conn):
         conn.execute("UPDATE transactions SET category=? WHERE id=?", (cat, t["id"]))
     conn.execute("UPDATE receipts SET category=COALESCE((SELECT t.category FROM transactions t "
                  "WHERE t.id = receipts.transaction_id), 'Other Facilities') WHERE category=?", (FACILITIES,))
+
+
+# Added later: (name, monthly bill, receipt required), and the order of the
+# whole list under the heading
+FACILITIES_MORE = [("Gas Bill", 1, 0), ("Lawn Care", 0, 1), ("Exterminator", 0, 1)]
+FACILITIES_ORDER = ["Mortgage", "Electric Bill", "Gas Bill", "City Utilities", "Internet", "Insurance",
+                    "Lawn Care", "Exterminator", "Repairs", "Other Facilities"]
+FACILITIES_MORE_RULES = [
+    ("ATMOS", "Gas Bill"), ("NATURAL GAS", "Gas Bill"),
+    ("TERMINIX", "Exterminator"), ("ORKIN", "Exterminator"), ("PEST", "Exterminator"),
+    ("LAWN", "Lawn Care"),
+]
+
+
+def _facilities_more(conn):
+    """Upgrade: add Gas Bill, Lawn Care and Exterminator under Facilities &
+    Utilities, and move matching rules and transactions out of Other Facilities."""
+    if not conn.execute("SELECT 1 FROM categories WHERE name=? AND kind='group'", (FACILITIES,)).fetchone():
+        return
+    for name, bill, receipt in FACILITIES_MORE:
+        if conn.execute("SELECT 1 FROM categories WHERE name=?", (name,)).fetchone():
+            conn.execute("UPDATE categories SET parent=?, kind='expense' WHERE name=?", (FACILITIES, name))
+        else:
+            conn.execute("INSERT INTO categories(name, kind, parent, monthly_bill, receipt_required) "
+                         "VALUES (?, 'expense', ?, ?, ?)", (name, FACILITIES, bill, receipt))
+    for i, name in enumerate(FACILITIES_ORDER):
+        conn.execute("UPDATE categories SET sort=? WHERE name=? AND parent=?", (i, name, FACILITIES))
+    have = {r["pattern"].upper() for r in conn.execute("SELECT pattern FROM rules")}
+    for pattern, cat in FACILITIES_MORE_RULES:
+        conn.execute("UPDATE rules SET category=? WHERE category='Other Facilities' AND upper(pattern)=?",
+                     (cat, pattern))
+        if pattern not in have:
+            conn.execute("INSERT INTO rules(pattern, category, priority) VALUES (?,?,?)",
+                         (pattern, cat, 100 - min(len(pattern), 50)))
+    for t in conn.execute("SELECT id, description FROM transactions WHERE category='Other Facilities'").fetchall():
+        text = (t["description"] or "").upper()
+        cat = next((c for p, c in FACILITIES_MORE_RULES if p in text), None)
+        if cat:
+            conn.execute("UPDATE transactions SET category=? WHERE id=?", (cat, t["id"]))
+            conn.execute("UPDATE receipts SET category=? WHERE transaction_id=? AND category='Other Facilities'",
+                         (cat, t["id"]))
 
 
 def groups(conn):
