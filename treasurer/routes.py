@@ -413,13 +413,19 @@ def transactions():
     elif flt == "no_receipt":
         sql += (" AND r.id IS NULL AND t.amount < 0 AND COALESCE((SELECT receipt_required FROM categories "
                 "WHERE name = t.category), 1) = 1")
+    cat = request.args.get("cat") or ""
+    if cat:
+        # A heading (like Facilities & Utilities) includes everything under it
+        sql += " AND (t.category=? OR t.category IN (SELECT name FROM categories WHERE parent=?))"
+        params += [cat, cat]
     if q:
         sql += " AND t.description LIKE ?"
         params.append(f"%{q}%")
     sql += " ORDER BY t.date DESC, t.id DESC LIMIT 1000"
     rows = conn.execute(sql, params).fetchall()
+    total = round(sum(r["amount"] for r in rows), 2) if (cat or q) else None
     return render_template("transactions.html", rows=rows, categories=_categories(conn),
-                           months=available_months(conn), month=month, flt=flt, q=q)
+                           months=available_months(conn), month=month, flt=flt, q=q, cat=cat, total=total)
 
 
 @bp.route("/transactions/<int:tx_id>/category", methods=["POST"])

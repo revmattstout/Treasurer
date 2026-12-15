@@ -119,6 +119,8 @@ Bank descriptions are filed automatically:
 
 A bill counts as paid when a withdrawal that month is in its category. If the mortgage lender's name isn't caught automatically, set its category to Mortgage once on the Transactions page and check **always**.
 
+To see everything in one category, pick it from the **All categories** menu on the Transactions page. Picking a heading such as Facilities & Utilities shows everything under it. The page shows the count and total of what's listed, and the filter works with the month menu and search.
+
 You can check or uncheck **Monthly bill** for any expense category in Settings, and add more lines with **Add a category → Under heading**.
 
 ### How online giving is counted

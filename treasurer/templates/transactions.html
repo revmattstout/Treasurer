@@ -5,11 +5,21 @@
 {% set back = request.full_path %}
 <h1>Transactions</h1>
 <div class="row no-print" style="margin-bottom:12px">
-  {{ month_picker(months, month, 'main.transactions', {'filter': flt, 'q': q}) }}
-  <a class="btn {{ '' if not flt else 'secondary' }}" href="{{ url_for('main.transactions', month=month) }}">All</a>
+  {{ month_picker(months, month, 'main.transactions', {'filter': flt, 'q': q, 'cat': cat}) }}
+  <a class="btn {{ '' if not flt else 'secondary' }}" href="{{ url_for('main.transactions', month=month, cat=cat or None) }}">All</a>
   <a class="btn {{ '' if flt == 'uncategorized' else 'secondary' }}" href="{{ url_for('main.transactions', month=month, filter='uncategorized') }}">Uncategorized</a>
-  <a class="btn {{ '' if flt == 'no_receipt' else 'secondary' }}" href="{{ url_for('main.transactions', month=month, filter='no_receipt') }}">Withdrawals without receipt</a>
-  <form method="get" class="inline"><input type="hidden" name="month" value="{{ month }}"><input type="hidden" name="filter" value="{{ flt }}">
+  <a class="btn {{ '' if flt == 'no_receipt' else 'secondary' }}" href="{{ url_for('main.transactions', month=month, filter='no_receipt', cat=cat or None) }}">Withdrawals without receipt</a>
+  <form method="get" class="inline"><input type="hidden" name="month" value="{{ month }}"><input type="hidden" name="filter" value="{{ flt }}"><input type="hidden" name="q" value="{{ q }}">
+    <select name="cat" onchange="this.form.submit()" aria-label="Category">
+      <option value="">All categories</option>
+      {% set grp = namespace(k=None) %}
+      {% for c in categories %}
+        {% set label = c.parent if c.parent else (c.name if c.kind == 'group' else {'income':'Income','payout':'Online giving payout','transfer':'Transfer','deposit':'Security deposits (held)','expense':'Expense'}[c.kind]) %}
+        {% if label != grp.k %}{% if grp.k %}</optgroup>{% endif %}<optgroup label="{{ label }}">{% set grp.k = label %}{% endif %}
+        <option value="{{ c.name }}" {{ 'selected' if c.name == cat }}>{{ 'All of ' ~ c.name if c.kind == 'group' else c.name }}</option>
+      {% endfor %}{% if grp.k %}</optgroup>{% endif %}
+    </select></form>
+  <form method="get" class="inline"><input type="hidden" name="month" value="{{ month }}"><input type="hidden" name="filter" value="{{ flt }}"><input type="hidden" name="cat" value="{{ cat }}">
     <input type="search" name="q" value="{{ q }}" placeholder="Search descriptions"></form>
   <span style="flex:1"></span>
   <a class="btn secondary" href="{{ url_for('main.duplicates') }}">Find duplicates</a>
@@ -18,6 +28,7 @@
   <form method="post" action="{{ url_for('main.suggest') }}" class="inline">{{ csrf() }}<input type="hidden" name="back" value="{{ back }}"><button>Suggest categories with Claude</button></form>
   {% endif %}
 </div>
+{% if total is not none %}<p><b>{{ rows|length }} transaction{{ 's' if rows|length != 1 }}</b>, totaling <b>{{ total|money }}</b>{% if cat %} in {{ cat }}{% endif %}{% if month %} for {{ month|month_name }}{% endif %}.</p>{% endif %}
 <p class="small muted">Pick a category to save it. Check <b>always</b> first to create a rule, so future transactions from the same payee are categorized automatically.</p>
 <div class="panel table-scroll">
 <table>
