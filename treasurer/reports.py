@@ -580,7 +580,7 @@ def monthly_bills(conn, month):
     today = date.today().isoformat()
     out = []
     for c in conn.execute("SELECT name FROM categories WHERE monthly_bill=1 AND kind='expense' "
-                          "ORDER BY COALESCE(parent, name), COALESCE(sort, 999), name"):
+                          "ORDER BY COALESCE(parent, name), parent IS NOT NULL, name COLLATE NOCASE"):
         paid = [dict(r) for r in conn.execute(
             "SELECT date, -amount AS amount, description FROM transactions WHERE category=? AND amount < 0 "
             "AND date BETWEEN ? AND ? ORDER BY date", (c["name"], start, end))]

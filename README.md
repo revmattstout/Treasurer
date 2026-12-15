@@ -101,7 +101,7 @@ The bank statement only says "MOBILE DEPOSIT $350". Email a photo of the checks 
 - Repairs
 - Other Facilities
 
-The subheading shows the total of its lines. Every line appears each month, even at $0.
+The subheading shows the total of its lines, which are listed alphabetically (including ones you add in Settings). Every line appears each month, even at $0.
 
 Bank descriptions are filed automatically:
 

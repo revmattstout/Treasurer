@@ -12,6 +12,7 @@ from conftest import sample
 
 KIDS = ["Mortgage", "Electric Bill", "Gas Bill", "City Utilities", "Internet", "Insurance", "Lawn Care",
         "Exterminator", "Repairs", "Other Facilities"]
+KIDS = sorted(KIDS, key=str.lower)   # listed alphabetically under the heading
 
 
 def load(client):
@@ -22,8 +23,8 @@ def load(client):
 def test_new_database_has_the_subcategories(app):
     conn = connect(app.config["DATABASE"])
     assert groups(conn) == {"Facilities & Utilities": KIDS}
-    bills = [r[0] for r in conn.execute("SELECT name FROM categories WHERE monthly_bill=1 ORDER BY sort")]
-    assert bills == ["Mortgage", "Electric Bill", "Gas Bill", "City Utilities", "Internet", "Insurance"]
+    bills = [r[0] for r in conn.execute("SELECT name FROM categories WHERE monthly_bill=1 ORDER BY name")]
+    assert bills == ["City Utilities", "Electric Bill", "Gas Bill", "Insurance", "Internet", "Mortgage"]
     rules = dict(conn.execute("SELECT pattern, category FROM rules WHERE pattern IN "
                               "('GEORGIA POWER','CITY OF VALDOSTA','SPECTRUM','ATMOS','HOME DEPOT')").fetchall())
     assert rules == {"GEORGIA POWER": "Electric Bill", "CITY OF VALDOSTA": "City Utilities",
@@ -154,3 +155,11 @@ def test_added_subcategories_take_over_matching_rows(app):
                     "ACE HARDWARE": "Other Facilities"}
     assert groups(conn)["Facilities & Utilities"] == KIDS
     assert conn.execute("SELECT category FROM rules WHERE pattern='ATMOS'").fetchone()[0] == "Gas Bill"
+
+
+def test_added_subcategory_listed_alphabetically(app, client):
+    client.post("/settings", data={"action": "add_category", "name": "AC Loan", "kind": "expense",
+                                   "parent": "Facilities & Utilities"})
+    conn = connect(app.config["DATABASE"])
+    kids = groups(conn)["Facilities & Utilities"]
+    assert kids[0] == "AC Loan" and kids == sorted(kids, key=str.lower)

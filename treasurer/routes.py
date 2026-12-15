@@ -30,10 +30,10 @@ def inject_globals():
 
 def _categories(conn):
     return conn.execute(
-        # Subcategories follow their heading (kind 'group'), in the heading's order
+        # Subcategories follow their heading (kind 'group'), alphabetically
         "SELECT * FROM categories ORDER BY CASE kind WHEN 'income' THEN 0 WHEN 'payout' THEN 1 "
         "WHEN 'transfer' THEN 2 WHEN 'deposit' THEN 3 ELSE 4 END, COALESCE(parent, name), "
-        "parent IS NOT NULL, COALESCE(sort, 999), name").fetchall()
+        "parent IS NOT NULL, name COLLATE NOCASE").fetchall()
 
 
 def _back():

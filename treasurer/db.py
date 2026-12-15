@@ -643,7 +643,7 @@ def groups(conn):
     """{heading: [subcategory names in order]}"""
     out = {}
     for r in conn.execute("SELECT c.name, c.parent FROM categories c JOIN categories p ON p.name = c.parent "
-                          "WHERE p.kind='group' ORDER BY c.parent, COALESCE(c.sort, 999), c.name"):
+                          "WHERE p.kind='group' ORDER BY c.parent, c.name COLLATE NOCASE"):
         out.setdefault(r["parent"], []).append(r["name"])
     for r in conn.execute("SELECT name FROM categories WHERE kind='group'"):
         out.setdefault(r["name"], [])
