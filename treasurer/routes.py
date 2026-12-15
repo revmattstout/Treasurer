@@ -573,6 +573,8 @@ def set_donation_kind(don_id):
         conn.execute("UPDATE donations SET kind=?, kind_source='manual' WHERE id=?", (choice, don_id))
         label = {"rent": "rent", "gift": "a gift", "deposit": "a security deposit"}[choice]
         flash(f"{d['donor']}'s {d['date']} payment of {d['gross']:,.2f} now counts as {label}.", "success")
+    from .db import infer_fee_covered
+    infer_fee_covered(conn)
     conn.commit()
     return redirect(_back() or url_for("main.donations"))
 

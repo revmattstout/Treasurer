@@ -20,7 +20,7 @@ from datetime import date
 
 from .categorize import rule_pattern_from_description
 from .checks import GIFT_CATEGORY, SPLITTABLE, allocation as check_allocation
-from .db import RENT_CATEGORY, get_setting, groups
+from .db import CREDITED, RENT_CATEGORY, get_setting, groups
 
 UNCAT_IN = "Uncategorized deposits"
 UNCAT_OUT = "Uncategorized withdrawals"
@@ -112,7 +112,11 @@ def period_totals(conn, start, end):
             expense[UNCAT_OUT] += -amt
 
     online = conn.execute(
-        "SELECT kind, fund, SUM(gross) gross, SUM(fee) fee, SUM(net) net, COUNT(*) n "
+        # Rent and deposits count what the resident owed; a fee they chose to cover
+        # paid that fee, so it's neither rent income nor a fee expense of ours
+        f"SELECT kind, fund, SUM(CASE WHEN kind IN ('rent','deposit') THEN {CREDITED} ELSE gross END) gross, "
+        "SUM(CASE WHEN kind IN ('rent','deposit') AND fee_covered=1 THEN 0 ELSE fee END) fee, "
+        "SUM(net) net, COUNT(*) n "
         "FROM donations WHERE date BETWEEN ? AND ? GROUP BY kind, fund",
         (start, end),
     ).fetchall()
@@ -311,7 +315,7 @@ def build_report(conn, month):
             "by_payer": [dict(r) for r in conn.execute(
                 "SELECT name, COUNT(*) AS payments, SUM(amount) AS amount, MAX(paid) AS last_paid, "
                 "GROUP_CONCAT(DISTINCT how) AS how FROM ("
-                "  SELECT donor AS name, gross AS amount, date AS paid, 'online' AS how FROM donations "
+                f"  SELECT donor AS name, {CREDITED} AS amount, date AS paid, 'online' AS how FROM donations "
                 "  WHERE kind='rent' AND date BETWEEN ? AND ? "
                 "  UNION ALL "
                 "  SELECT COALESCE(c.payer, 'Unknown'), c.amount, t.date, 'check' FROM checks c "

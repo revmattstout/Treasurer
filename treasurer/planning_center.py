@@ -232,6 +232,7 @@ def sync(conn, secret, now=None):
             day = _local_date(a["received_at"])
             person = (((d.get("relationships") or {}).get("person") or {}).get("data") or {}).get("id")
             name = _person_name(conn, auth, person)
+            covered = 1 if a.get("fee_covered") else 0
             for did in d_ids:
                 des = desig.get(did)
                 if not des:
@@ -243,9 +244,9 @@ def sync(conn, secret, now=None):
                 fund = funds.get(fund_id, "General")
                 fp = f"pco:{did}"
                 if conn.execute("SELECT 1 FROM donations WHERE fingerprint=?", (fp,)).fetchone():
-                    conn.execute("UPDATE donations SET date=?, gross=?, fee=?, net=?, donor=?, fund=?, method=? "
-                                 "WHERE fingerprint=?", (day, gross, fee, round(gross - fee, 2), name, fund,
-                                                         a.get("payment_method"), fp))
+                    conn.execute("UPDATE donations SET date=?, gross=?, fee=?, net=?, donor=?, fund=?, method=?, "
+                                 "fee_covered=? WHERE fingerprint=?", (day, gross, fee, round(gross - fee, 2), name,
+                                                                       fund, a.get("payment_method"), covered, fp))
                     updated += 1
                     continue
                 # Already imported from an uploaded export? Adopt that row.
@@ -253,16 +254,16 @@ def sync(conn, secret, now=None):
                     "SELECT id FROM donations WHERE date=? AND lower(trim(donor))=? AND ROUND(gross,2)=? "
                     "AND fingerprint NOT LIKE 'pco:%' ORDER BY id LIMIT 1", (day, name.strip().lower(), gross)).fetchone()
                 if match:
-                    conn.execute("UPDATE donations SET fingerprint=?, fee=?, net=?, platform=? WHERE id=?",
-                                 (fp, fee, round(gross - fee, 2), PLATFORM, match["id"]))
+                    conn.execute("UPDATE donations SET fingerprint=?, fee=?, net=?, platform=?, fee_covered=? WHERE id=?",
+                                 (fp, fee, round(gross - fee, 2), PLATFORM, covered, match["id"]))
                     adopted += 1
                     continue
                 kind = fund_kind(fund, rp, dp)
                 conn.execute(
                     "INSERT INTO donations(date, gross, fee, net, donor, fund, method, platform, kind, import_id, "
-                    "fingerprint) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                    "fingerprint, fee_covered) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                     (day, gross, fee, round(gross - fee, 2), name, fund, a.get("payment_method"), PLATFORM, kind,
-                     imp, fp))
+                     imp, fp, covered))
                 added += 1
                 rent += kind != "gift"
         conn.commit()

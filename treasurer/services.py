@@ -101,6 +101,8 @@ def import_giving(conn, filename, data, platform=None, source_note=None):
         rent += cur.rowcount if kind in ("rent", "deposit") else 0
     conn.execute("UPDATE imports SET rows_added=?, rows_skipped=? WHERE id=?",
                  (added, len(records) - added, import_id))
+    from .db import infer_fee_covered
+    infer_fee_covered(conn)
     conn.commit()
     return {"added": added, "skipped": len(records) - added, "rent": rent, "already": updated}
 

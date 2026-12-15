@@ -12,6 +12,7 @@ Rent is tracked as a running balance per resident:
 """
 from datetime import date, timedelta
 
+from .db import CREDITED
 from .reports import month_bounds, shift_month
 
 EARLY_PAYMENT_DAYS = 45   # payments this long before move-in still count (deposits / first month)
@@ -68,9 +69,11 @@ def payments(conn, stays):
     names = _all_names(stays)
     earliest = (date.fromisoformat(min(s["move_in"] for s in stays)) - timedelta(days=EARLY_PAYMENT_DAYS)).isoformat()
     out = []
-    for d in conn.execute("SELECT date, gross, donor FROM donations WHERE kind='rent' AND date >= ?", (earliest,)):
+    for d in conn.execute(f"SELECT date, {CREDITED} AS amount, fee_covered, fee, donor FROM donations "
+                          "WHERE kind='rent' AND date >= ?", (earliest,)):
         if (d["donor"] or "").strip().lower() in names:
-            out.append({"date": d["date"], "amount": d["gross"], "how": "online"})
+            out.append({"date": d["date"], "amount": round(d["amount"], 2),
+                        "how": f"online (paid {d['fee']:,.2f} fee too)" if d["fee_covered"] else "online"})
     for c in conn.execute(
             "SELECT c.amount, c.payer, COALESCE(t.date, b.received_date) AS date FROM checks c "
             "JOIN check_batches b ON b.id = c.batch_id LEFT JOIN transactions t ON t.id = c.transaction_id "
@@ -206,7 +209,8 @@ def unmatched_payments(conn, since=None):
     for stays in people(conn).values():
         known |= _all_names(stays)
     out = []
-    for d in conn.execute("SELECT date, gross AS amount, donor AS name FROM donations WHERE kind='rent' AND date >= ? "
+    for d in conn.execute(f"SELECT date, ROUND({CREDITED}, 2) AS amount, donor AS name FROM donations "
+                          "WHERE kind='rent' AND date >= ? "
                           "ORDER BY date DESC", (since,)):
         if (d["name"] or "").strip().lower() not in known:
             out.append({**dict(d), "how": "online"})
@@ -280,9 +284,10 @@ def deposit_payments(conn, stays):
     names = _all_names(stays)
     earliest = (date.fromisoformat(min(s["move_in"] for s in stays)) - timedelta(days=120)).isoformat()
     out = []
-    for d in conn.execute("SELECT date, gross, donor FROM donations WHERE kind='deposit' AND date >= ?", (earliest,)):
+    for d in conn.execute(f"SELECT date, {CREDITED} AS amount, donor FROM donations "
+                          "WHERE kind='deposit' AND date >= ?", (earliest,)):
         if (d["donor"] or "").strip().lower() in names:
-            out.append({"date": d["date"], "amount": d["gross"], "how": "online"})
+            out.append({"date": d["date"], "amount": round(d["amount"], 2), "how": "online"})
     for c in conn.execute(
             "SELECT c.amount, c.payer, COALESCE(t.date, b.received_date) AS date FROM checks c "
             "JOIN check_batches b ON b.id = c.batch_id LEFT JOIN transactions t ON t.id = c.transaction_id "

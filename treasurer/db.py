@@ -60,6 +60,7 @@ CREATE TABLE IF NOT EXISTS donations (
     platform TEXT,
     kind TEXT NOT NULL DEFAULT 'gift',   -- gift | rent | deposit (refundable security deposit)
     kind_source TEXT,                    -- NULL = from the fund name; 'manual' = set by hand
+    fee_covered INTEGER,                 -- 1 = the payer added the processing fee (Planning Center "cover the fee")
     import_id INTEGER REFERENCES imports(id),
     fingerprint TEXT NOT NULL UNIQUE
 );
@@ -431,6 +432,11 @@ def init_db(conn):
                      ("redact_attempts", "INTEGER NOT NULL DEFAULT 0")):
         if col not in bcols:
             conn.execute(f"ALTER TABLE check_batches ADD COLUMN {col} {typ}")
+    if "fee_covered" not in {r[1] for r in conn.execute("PRAGMA table_info(donations)")}:
+        conn.execute("ALTER TABLE donations ADD COLUMN fee_covered INTEGER")
+        infer_fee_covered(conn)
+        # Download Planning Center payments again so each one says whether the fee was covered
+        conn.execute("DELETE FROM settings WHERE key='pco_synced_through'")
     ccols = {r[1] for r in conn.execute("PRAGMA table_info(categories)")}
     for col, typ in (("parent", "TEXT"), ("monthly_bill", "INTEGER NOT NULL DEFAULT 0"), ("sort", "INTEGER")):
         if col not in ccols:
@@ -499,6 +505,8 @@ def reclassify_rent(conn):
     rp, dp = rent_patterns(conn), deposit_patterns(conn)
     for r in conn.execute("SELECT id, fund FROM donations WHERE kind_source IS NULL").fetchall():
         conn.execute("UPDATE donations SET kind=? WHERE id=?", (fund_kind(r["fund"], rp, dp), r["id"]))
+    if "fee_covered" in {c[1] for c in conn.execute("PRAGMA table_info(donations)")}:
+        infer_fee_covered(conn)
 
 
 def get_setting(conn, key, default=None):
@@ -596,6 +604,22 @@ def groups(conn):
     for r in conn.execute("SELECT name FROM categories WHERE kind='group'"):
         out.setdefault(r["name"], [])
     return out
+
+
+# What a rent or deposit payment counts toward the resident's balance: when the
+# payer covered the processing fee, the fee part pays the fee, not rent.
+CREDITED = "(CASE WHEN fee_covered=1 THEN gross - fee ELSE gross END)"
+
+
+def infer_fee_covered(conn):
+    """For rent and deposit payments from uploaded files (which don't say whether
+    the fee was covered): an odd total whose amount after fees is a round number
+    (e.g. $485.24 paid, $475.00 after fees) means the payer covered the fee."""
+    for d in conn.execute("SELECT id, gross, fee FROM donations WHERE fee_covered IS NULL "
+                          "AND kind IN ('rent','deposit') AND fee > 0").fetchall():
+        g, n = round(d["gross"] * 100), round((d["gross"] - d["fee"]) * 100)
+        if g % 50 and not n % 50:
+            conn.execute("UPDATE donations SET fee_covered=1 WHERE id=?", (d["id"],))
 
 
 def annual_budget(row):

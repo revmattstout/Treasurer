@@ -125,6 +125,13 @@ You can check or uncheck **Monthly bill** for any expense category in Settings, 
 
 Gifts are counted **once**, from the giving records, at their gross amount by fund. When the platform later deposits the lump-sum payout in the bank, that deposit is categorized **Online Giving Payout** and isn't counted as income again. Platform fees appear under **Bank & Processing Fees**. The report also compares net gifts to payouts deposited, so a missing payout stands out.
 
+**Residents who cover the processing fee:** when a resident checks "cover the fee" in Planning Center, the extra pays the fee, so it doesn't count toward their rent.
+
+- **Example:** a $475 rent payment charged as $485.75 counts as $475 of rent. The $10.75 pays the processing fee: it isn't rent income, it isn't one of our fee expenses, and it isn't a credit on the resident's balance.
+- **Planning Center sync:** each payment says whether the fee was covered.
+- **Uploaded giving files:** these don't say. A rent or deposit payment whose amount after fees is a round number (like $485.24 paid, $475.00 after fees) is treated as fee-covered.
+- **Gifts:** gifts with a covered fee still count in full, since the giver chose to give more.
+
 If you only upload bank statements, recategorize those payout deposits as **Donations – Cash & Check** (or another income category).
 
 ## Running it
