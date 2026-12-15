@@ -44,6 +44,8 @@ th { font-size: 12px; text-transform: uppercase; letter-spacing: .03em; color: v
 td.num, th.num { text-align: right; white-space: nowrap; }
 tr.total td { font-weight: 650; border-top: 2px solid var(--ink); }
 tr.sub td { font-weight: 600; background: var(--chip); }
+tr.group td { font-weight: 600; }
+tr.child td:first-child { padding-left: 1.6em; }
 .table-scroll { overflow-x: auto; }
 .chip { display: inline-block; padding: 1px 8px; border-radius: 99px; background: var(--chip); font-size: 12px; color: var(--muted); }
 .chip.ai { background: #e8e0ff; color: #4b2aa8; }

@@ -25,7 +25,8 @@ def test_calendar_year_totals_add_up(conn):
     for l in d["income"] + d["expenses"]:
         assert round(sum(l["by_month"]), 2) == l["amount"], l["name"]
     assert round(sum(l["amount"] for l in d["income"]), 2) == s["income"]
-    assert round(sum(l["amount"] for l in d["expenses"]), 2) == s["expense"]
+    from treasurer.reports import top_level
+    assert round(sum(l["amount"] for l in top_level(d["expenses"])), 2) == s["expense"]
     assert d["rent"]["total"] == 1800.0
 
 

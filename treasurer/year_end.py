@@ -19,7 +19,7 @@ from datetime import date
 
 from .db import annual_budget, get_setting
 from .reports import (UNCAT_IN, UNCAT_OUT, available_months, bank_summary, budget_totals, column_variance_totals,
-                      month_bounds, months_between, period_totals, shift_month)
+                      month_bounds, months_between, nest, period_totals, shift_month)
 
 
 def fiscal_years(conn):
@@ -72,7 +72,8 @@ def year_data(conn, first):
                         "budget": bud,
                         "variance": (round(amt - bud, 2) if kind == "income" else round(bud - amt, 2)) if b else None,
                         "by_month": [round(monthly[m][key].get(n, 0.0), 2) for m in months]})
-        return out
+        # Subcategories under their heading (Facilities & Utilities)
+        return nest(conn, out, order=lambda l: (l["name"] in (UNCAT_IN, UNCAT_OUT), l["name"]))
 
     funds = sorted(set(year["giving_by_fund"]) | set(prior["giving_by_fund"]))
     giving_lines = [{"name": f"Online giving: {f}", "amount": round(year["giving_by_fund"].get(f, 0.0), 2),
@@ -155,7 +156,8 @@ def year_csv(conn, first):
                 "Better / (worse)"])
     for sec, rows in (("Income", d["income"]), ("Expense", d["expenses"])):
         for l in rows:
-            w.writerow([sec, l["name"]] + l["by_month"] + [l["amount"], l["prior"], l["budget"] or "",
+            name = f'{l["parent"]}: {l["name"]}' if l.get("level") else l["name"]
+            w.writerow([sec + (": subtotal" if l.get("is_group") else ""), name] + l["by_month"] + [l["amount"], l["prior"], l["budget"] or "",
                                                             "" if l["variance"] is None else l["variance"]])
     s = d["summary"]
     bt, vt = d["budget_totals"], d["variance_totals"]
@@ -277,7 +279,9 @@ def year_pdf(conn, first, logo_path=None):
          bold=True, rule=True)
     section("Expenses")
     for l in d["expenses"]:
-        line(l["name"], l["amount"], l["prior"], l["budget"], l["variance"])
+        line(l["name"], l["amount"], l["prior"], l["budget"], l["variance"], bold=l.get("is_group", False))
+        if l.get("level"):
+            st.append(("LEFTPADDING", (0, len(rows) - 1), (0, len(rows) - 1), 14))
     line("Total expenses", s["expense"], s["prior_expense"], bt["expense_budget"], vt["expense_variance"],
          bold=True, rule=True)
     line("Net income (loss)", s["net"], s["prior_net"], bt["net_budget"], vt["net_variance"], bold=True, rule=True)
@@ -320,7 +324,9 @@ def year_pdf(conn, first, logo_path=None):
     msection("Expenses")
     for l in d["expenses"]:
         if l["amount"] or any(l["by_month"]):
-            mline(l["name"], l["by_month"], l["amount"])
+            mline(l["name"], l["by_month"], l["amount"], bold=l.get("is_group", False))
+            if l.get("level"):
+                mst.append(("LEFTPADDING", (0, len(mrows) - 1), (0, len(mrows) - 1), 12))
     mline("Total expenses", [t["expense"] for t in d["monthly_totals"]], s["expense"], bold=True, rule=True)
     mline("Net", [t["net"] for t in d["monthly_totals"]], s["net"], bold=True, rule=True)
     mrows.append(["Bank balance, month end"] + [f"{m['ending']:,.0f}" if m["ending"] is not None else "–"

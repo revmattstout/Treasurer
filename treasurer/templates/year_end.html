@@ -40,7 +40,7 @@
     {% for l in d.income if l.amount or l.prior %}<tr><td>{{ l.name }}</td><td class="num">{{ l.amount|money }}</td><td class="num">{{ l.prior|money }}</td></tr>{% endfor %}
     <tr class="total"><td>Total income</td><td class="num">{{ s.income|money }}</td><td class="num">{{ s.prior_income|money }}</td></tr>
     <tr class="sub"><td colspan="3">Expenses</td></tr>
-    {% for l in d.expenses if l.amount or l.prior %}<tr><td>{{ l.name }}</td><td class="num">{{ l.amount|money }}</td><td class="num">{{ l.prior|money }}</td></tr>{% endfor %}
+    {% for l in d.expenses if l.amount or l.prior %}<tr class="{{ 'group' if l.is_group }}{{ ' child' if l.level }}"><td>{{ l.name }}</td><td class="num">{{ l.amount|money }}</td><td class="num">{{ l.prior|money }}</td></tr>{% endfor %}
     <tr class="total"><td>Total expenses</td><td class="num">{{ s.expense|money }}</td><td class="num">{{ s.prior_expense|money }}</td></tr>
     <tr class="total"><td>Net income (loss)</td><td class="num {{ 'neg' if s.net < 0 }}">{{ s.net|money }}</td><td class="num">{{ s.prior_net|money }}</td></tr>
   </tbody>

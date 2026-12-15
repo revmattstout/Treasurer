@@ -30,8 +30,10 @@ def inject_globals():
 
 def _categories(conn):
     return conn.execute(
+        # Subcategories follow their heading (kind 'group'), in the heading's order
         "SELECT * FROM categories ORDER BY CASE kind WHEN 'income' THEN 0 WHEN 'payout' THEN 1 "
-        "WHEN 'transfer' THEN 2 WHEN 'deposit' THEN 3 ELSE 4 END, name").fetchall()
+        "WHEN 'transfer' THEN 2 WHEN 'deposit' THEN 3 ELSE 4 END, COALESCE(parent, name), "
+        "parent IS NOT NULL, COALESCE(sort, 999), name").fetchall()
 
 
 def _back():
@@ -1140,26 +1142,39 @@ def settings():
                 conn.execute("UPDATE categories SET monthly_budget=?, annual_budget=? WHERE name=?",
                              (b, a, c["name"]))
                 if c["kind"] == "expense":
-                    conn.execute("UPDATE categories SET receipt_required=? WHERE name=?",
-                                 (1 if request.form.get(f"receipt_{c['name']}") else 0, c["name"]))
-            flash("Budgets and receipt settings saved.", "success")
+                    conn.execute("UPDATE categories SET receipt_required=?, monthly_bill=? WHERE name=?",
+                                 (1 if request.form.get(f"receipt_{c['name']}") else 0,
+                                  1 if request.form.get(f"bill_{c['name']}") else 0, c["name"]))
+            flash("Budgets, receipt and bill settings saved.", "success")
         elif action == "add_category":
             name = request.form.get("name", "").strip()
             kind = request.form.get("kind")
+            parent = request.form.get("parent") or None
+            if parent and not conn.execute("SELECT 1 FROM categories WHERE name=? AND kind='group'",
+                                           (parent,)).fetchone():
+                parent = None
+            if parent:
+                kind = "expense"   # lines under a heading are expenses
             if name and kind in ("income", "expense", "payout", "transfer", "deposit"):
-                conn.execute("INSERT OR IGNORE INTO categories(name, kind) VALUES (?,?)", (name, kind))
-                flash(f"Added category “{name}”.", "success")
+                conn.execute("INSERT OR IGNORE INTO categories(name, kind, parent) VALUES (?,?,?)",
+                             (name, kind, parent))
+                flash(f"Added category “{name}”" + (f" under {parent}." if parent else "."), "success")
         elif action == "rename_category":
             old, new = request.form.get("old"), request.form.get("new", "").strip()
             if old and new and old != new:
                 conn.execute("UPDATE categories SET name=? WHERE name=?", (new, old))
                 conn.execute("UPDATE receipts SET category=? WHERE category=?", (new, old))
+                conn.execute("UPDATE categories SET parent=? WHERE parent=?", (new, old))
                 flash(f"Renamed “{old}” to “{new}”.", "success")
         elif action == "delete_category":
             name = request.form.get("name")
             used = conn.execute("SELECT COUNT(*) FROM transactions WHERE category=?", (name,)).fetchone()[0]
+            kids = conn.execute("SELECT COUNT(*) FROM categories WHERE parent=?", (name,)).fetchone()[0]
             if used:
                 flash(f"“{name}” is used by {used} transaction(s); recategorize them first.", "error")
+            elif kids:
+                flash(f"“{name}” is a heading with {kids} categories under it; delete or move those first.",
+                      "error")
             else:
                 conn.execute("DELETE FROM rules WHERE category=?", (name,))
                 conn.execute("DELETE FROM categories WHERE name=?", (name,))

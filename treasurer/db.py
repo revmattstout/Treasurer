@@ -10,7 +10,10 @@ CREATE TABLE IF NOT EXISTS categories (
     kind TEXT NOT NULL,
     monthly_budget REAL,
     annual_budget REAL,              -- NULL = monthly budget x 12; set = an amount chosen for the year
-    receipt_required INTEGER NOT NULL DEFAULT 1  -- 0 = not flagged when a receipt is missing (e.g. payroll)
+    receipt_required INTEGER NOT NULL DEFAULT 1,  -- 0 = not flagged when a receipt is missing (e.g. payroll)
+    parent TEXT,                     -- subcategory of this heading (a category of kind 'group')
+    monthly_bill INTEGER NOT NULL DEFAULT 0,  -- 1 = a bill expected to be paid every month
+    sort INTEGER                     -- order under its heading
 );
 
 CREATE TABLE IF NOT EXISTS rules (
@@ -428,6 +431,13 @@ def init_db(conn):
                      ("redact_attempts", "INTEGER NOT NULL DEFAULT 0")):
         if col not in bcols:
             conn.execute(f"ALTER TABLE check_batches ADD COLUMN {col} {typ}")
+    ccols = {r[1] for r in conn.execute("PRAGMA table_info(categories)")}
+    for col, typ in (("parent", "TEXT"), ("monthly_bill", "INTEGER NOT NULL DEFAULT 0"), ("sort", "INTEGER")):
+        if col not in ccols:
+            conn.execute(f"ALTER TABLE categories ADD COLUMN {col} {typ}")
+    if not get_setting(conn, "facilities_subcategories_v1"):
+        _facilities_subcategories(conn)
+        set_setting(conn, "facilities_subcategories_v1", "1")
     ecols = {r[1] for r in conn.execute("PRAGMA table_info(email_log)")}
     if "has_checks" not in ecols:
         conn.execute("ALTER TABLE email_log ADD COLUMN has_checks INTEGER NOT NULL DEFAULT 0")
@@ -517,6 +527,75 @@ def _payout_rules_first(conn):
         hit = next((r["category"] for r in payout_rules if r["pattern"].upper() in text), None)
         if hit:
             conn.execute("UPDATE transactions SET category=?, category_source='rule' WHERE id=?", (hit, t["id"]))
+
+
+FACILITIES = "Facilities & Utilities"
+# (name, monthly bill, receipt needed); in report order
+FACILITIES_SUBCATEGORIES = [
+    ("Mortgage", 1, 0), ("Electric Bill", 1, 0), ("City Utilities", 1, 0), ("Internet", 1, 0),
+    ("Insurance", 1, 1), ("Repairs", 0, 1), ("Other Facilities", 0, 0),
+]
+# Bank description text -> subcategory, for the old Facilities & Utilities rules
+FACILITIES_RULES = [
+    ("GEORGIA POWER", "Electric Bill"), ("CITY OF VALDOSTA", "City Utilities"), ("WATER", "City Utilities"),
+    ("SPECTRUM", "Internet"), ("AT&T", "Internet"), ("COMCAST", "Internet"), ("MORTGAGE", "Mortgage"),
+]
+
+
+def _facilities_subcategories(conn):
+    """Upgrade: make Facilities & Utilities a heading with subcategories, so each
+    bill shows on its own line. The existing Insurance and Repairs & Maintenance
+    categories move under it; utility rules and transactions are re-filed."""
+    conn.execute("INSERT OR IGNORE INTO categories(name, kind) VALUES (?, 'expense')", (FACILITIES,))
+    old = conn.execute("SELECT * FROM categories WHERE name=?", (FACILITIES,)).fetchone()
+    if conn.execute("SELECT 1 FROM categories WHERE name='Repairs & Maintenance'").fetchone() and \
+            not conn.execute("SELECT 1 FROM categories WHERE name='Repairs'").fetchone():
+        # Renaming carries the rules and transactions with it
+        conn.execute("UPDATE categories SET name='Repairs' WHERE name='Repairs & Maintenance'")
+        conn.execute("UPDATE receipts SET category='Repairs' WHERE category='Repairs & Maintenance'")
+    for i, (name, bill, receipt) in enumerate(FACILITIES_SUBCATEGORIES):
+        if conn.execute("SELECT 1 FROM categories WHERE name=?", (name,)).fetchone():
+            conn.execute("UPDATE categories SET parent=?, monthly_bill=?, sort=?, kind='expense' WHERE name=?",
+                         (FACILITIES, bill, i, name))
+        else:
+            conn.execute("INSERT INTO categories(name, kind, parent, monthly_bill, sort, receipt_required) "
+                         "VALUES (?, 'expense', ?, ?, ?, ?)", (name, FACILITIES, bill, i, receipt))
+    # The heading's own budget goes to "Other Facilities" until it's split up
+    conn.execute("UPDATE categories SET monthly_budget=COALESCE(monthly_budget, ?), "
+                 "annual_budget=COALESCE(annual_budget, ?) WHERE name='Other Facilities'",
+                 (old["monthly_budget"], old["annual_budget"]))
+    conn.execute("UPDATE categories SET kind='group', monthly_budget=NULL, annual_budget=NULL, parent=NULL "
+                 "WHERE name=?", (FACILITIES,))
+    # Rules: send each utility to its own line; anything else to Other
+    have = {r["pattern"].upper() for r in conn.execute("SELECT pattern FROM rules")}
+    for pattern, cat in FACILITIES_RULES:
+        conn.execute("UPDATE rules SET category=? WHERE category=? AND upper(pattern)=?", (cat, FACILITIES, pattern))
+        if pattern not in have:
+            conn.execute("INSERT INTO rules(pattern, category, priority) VALUES (?,?,?)",
+                         (pattern, cat, 100 - min(len(pattern), 50)))
+    conn.execute("UPDATE rules SET category='Other Facilities' WHERE category=?", (FACILITIES,))
+    # Transactions and receipts filed under the old category
+    patterns = [(p, c) for p, c in FACILITIES_RULES] + [
+        (r["pattern"].upper(), r["category"]) for r in conn.execute(
+            "SELECT pattern, category FROM rules WHERE category IN (SELECT name FROM categories WHERE parent=?)",
+            (FACILITIES,))]
+    for t in conn.execute("SELECT id, description FROM transactions WHERE category=?", (FACILITIES,)).fetchall():
+        text = (t["description"] or "").upper()
+        cat = next((c for p, c in patterns if p in text), "Other Facilities")
+        conn.execute("UPDATE transactions SET category=? WHERE id=?", (cat, t["id"]))
+    conn.execute("UPDATE receipts SET category=COALESCE((SELECT t.category FROM transactions t "
+                 "WHERE t.id = receipts.transaction_id), 'Other Facilities') WHERE category=?", (FACILITIES,))
+
+
+def groups(conn):
+    """{heading: [subcategory names in order]}"""
+    out = {}
+    for r in conn.execute("SELECT c.name, c.parent FROM categories c JOIN categories p ON p.name = c.parent "
+                          "WHERE p.kind='group' ORDER BY c.parent, COALESCE(c.sort, 999), c.name"):
+        out.setdefault(r["parent"], []).append(r["name"])
+    for r in conn.execute("SELECT name FROM categories WHERE kind='group'"):
+        out.setdefault(r["name"], [])
+    return out
 
 
 def annual_budget(row):

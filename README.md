@@ -86,6 +86,41 @@ The bank statement only says "MOBILE DEPOSIT $350". Email a photo of the checks 
   - Once a check photo email is imported, the app moves that email to the treasurer Gmail's **Trash**, which Gmail empties after 30 days. Receipts, statements and other email are left alone. To keep check emails instead, set `TREASURER_EMAIL_KEEP_CHECK_EMAILS=1`. Copies in the **sender's** Sent folder aren't touched.
 - You can delete a photo once its checks are matched, and the names and amounts are kept.
 
+### Facilities & Utilities and monthly bills
+
+**Facilities & Utilities** is a subheading on every report, with a line for each bill under it:
+
+- Mortgage
+- Electric Bill
+- City Utilities
+- Internet
+- Insurance
+- Repairs
+- Other Facilities
+
+The subheading shows the total of its lines. Every line appears each month, even at $0.
+
+Bank descriptions are filed automatically:
+
+| Bank description | Line |
+| --- | --- |
+| GEORGIA POWER | Electric Bill |
+| CITY OF VALDOSTA, WATER | City Utilities |
+| SPECTRUM, AT&T, COMCAST | Internet |
+| MORTGAGE | Mortgage |
+| CHURCH MUTUAL, BROTHERHOOD MUTUAL | Insurance |
+| HOME DEPOT, LOWE'S | Repairs |
+| ATMOS, anything else | Other Facilities |
+
+**Monthly bills:** Mortgage, Electric Bill, City Utilities, Internet and Insurance are marked **Monthly bill** in Settings.
+
+- **Report page:** a **Monthly bills** table shows each bill as paid (with the dates), not paid yet (the month isn't over), or not paid.
+- **Board PDF:** shows "Monthly bills paid: 4 of 5", followed by the names of any unpaid bills.
+
+A bill counts as paid when a withdrawal that month is in its category. If the mortgage lender's name isn't caught automatically, set its category to Mortgage once on the Transactions page and check **always**.
+
+You can check or uncheck **Monthly bill** for any expense category in Settings, and add more lines with **Add a category → Under heading**.
+
 ### How online giving is counted
 
 Gifts are counted **once**, from the giving records, at their gross amount by fund. When the platform later deposits the lump-sum payout in the bank, that deposit is categorized **Online Giving Payout** and isn't counted as income again. Platform fees appear under **Bank & Processing Fees**. The report also compares net gifts to payouts deposited, so a missing payout stands out.

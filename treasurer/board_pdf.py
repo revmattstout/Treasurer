@@ -22,7 +22,7 @@ from reportlab.lib.units import inch
 from reportlab.platypus import (Image, KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table,
                                 TableStyle)
 
-from .reports import UNCAT_IN, UNCAT_OUT, build_report
+from .reports import UNCAT_IN, UNCAT_OUT, build_report, nest
 
 MAX_PAGES = 2
 MARGIN_X = 0.55 * inch
@@ -66,8 +66,11 @@ def board_data(conn, month):
                                             "budget": c["monthly_budget"], "variance": None}
             out.append(l)
         # Lines that aren't regular categories (fees from giving, uncategorized)
-        extras = [l for l in by.values()]
-        return out + sorted(extras, key=lambda l: l["name"] in (UNCAT_IN, UNCAT_OUT))
+        extras = [l for l in by.values() if not l.get("is_group")]
+        for l in out + extras:
+            l.pop("level", None), l.pop("parent", None)
+        # Subcategories go under their heading (e.g. Facilities & Utilities)
+        return nest(conn, out + extras, order=lambda l: (l["name"] in (UNCAT_IN, UNCAT_OUT), l["name"]))
 
     income_cats = merged(rep["other_income"], "income")
     expense_cats = merged(rep["expenses"], "expense")
@@ -185,7 +188,10 @@ def _build(conn, month, org, logo_path, scale, narrative_chars, combine_funds, p
              s["income_variance"], bold=True, rule=True)
     add_section("Expenses")
     for l in expense_cats:
-        add_line(l["name"], l["amount"], l["prior"], l["ytd"], l.get("budget"), l.get("variance"))
+        add_line(l["name"], l["amount"], l["prior"], l["ytd"], l.get("budget"), l.get("variance"),
+                 bold=l.get("is_group", False))
+        if l.get("level"):
+            styles.append(("LEFTPADDING", (0, len(rows) - 1), (0, len(rows) - 1), 3 + 12 * scale))
     add_line("Total expenses", s["expense"], s["prior_expense"], s["ytd_expense"], s["expense_budget"],
              s["expense_variance"], bold=True, rule=True)
     add_line("Net income (loss)", s["net"], s["prior_net"], s["ytd_net"], s["net_budget"], s["net_variance"],
@@ -252,6 +258,14 @@ def _build(conn, month, org, logo_path, scale, narrative_chars, combine_funds, p
                 (f"Missing receipts ({money(rc['threshold'])} or more)",
                  f"{len(rc['missing'])} · {money(rc['missing_total'])}"),
                 ("Uncategorized transactions", str(len(rep["uncategorized"])))]
+    bills = rep["bills"]
+    if bills:
+        unpaid = [b["name"] for b in bills if b["status"] != "paid"]
+        controls.insert(0, ("Monthly bills paid", f"{len(bills) - len(unpaid)} of {len(bills)}"))
+        if unpaid:
+            # Bill names (Mortgage, Electric Bill...), not payees or amounts
+            controls.insert(1, ("Not paid" + (" yet" if any(b["status"] == "not yet" for b in bills) else ""),
+                                _esc(", ".join(unpaid))))
     if abs(g["timing_difference"]) > 0.009:
         controls.append(("Online payments not yet paid out", money(g["timing_difference"])))
 

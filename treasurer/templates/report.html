@@ -79,7 +79,7 @@
 
     <tr class="sub"><td colspan="5">Expenses</td></tr>
     {% for l in r.expenses %}
-    <tr><td>{{ l.name }}</td><td class="num">{{ l.amount|money }}</td><td class="num">{{ l.ytd|money }}</td>
+    <tr class="{{ 'group' if l.is_group }}{{ ' child' if l.level }}"><td>{{ l.name }}</td><td class="num">{{ l.amount|money }}</td><td class="num">{{ l.ytd|money }}</td>
       <td class="num">{{ l.budget|money if l.budget }}</td>
       <td class="num {{ 'neg' if l.variance is not none and l.variance < 0 }}">{{ l.variance|money if l.variance is not none }}</td></tr>
     {% else %}<tr><td colspan="5" class="muted">No expenses this month.</td></tr>{% endfor %}
@@ -89,6 +89,24 @@
   </tbody>
 </table>
 </div>
+
+{% if r.bills %}
+<div class="panel">
+  <h3 style="margin-top:0">Monthly bills</h3>
+  <table class="small">
+    <thead><tr><th>Bill</th><th>Status</th><th class="num">Paid</th><th>When</th></tr></thead>
+    <tbody>
+    {% for b in r.bills %}
+      <tr><td>{{ b.name }}</td>
+        <td>{% if b.status == 'paid' %}<span class="chip ok">✓ paid</span>{% elif b.status == 'not yet' %}<span class="chip">not paid yet</span>{% else %}<span class="chip warn">✗ not paid</span>{% endif %}</td>
+        <td class="num">{{ b.amount|money if b.payments }}</td>
+        <td>{% if b.payments %}{{ b.payments|map(attribute='date')|join(', ') }}{% elif b.last_paid %}<span class="muted">last paid {{ b.last_paid }}</span>{% else %}<span class="muted">no payment on record</span>{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="small muted" style="margin-bottom:0">Bills marked <b>Monthly bill</b> in Settings. A bill counts as paid when a withdrawal this month is in its category.</p>
+</div>
+{% endif %}
 
 <div class="grid">
   <div class="panel">

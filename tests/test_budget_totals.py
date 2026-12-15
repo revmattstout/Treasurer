@@ -13,7 +13,7 @@ def setup(app, client):
     client.post("/upload/bank", data={"files": (io.BytesIO(sample("bank_statement_sample.csv")), "b.csv")},
                 content_type="multipart/form-data")
     conn = connect(app.config["DATABASE"])
-    for name, b in (("Staff & Payroll", 2400), ("Food & Fellowship", 250), ("Facilities & Utilities", 300),
+    for name, b in (("Staff & Payroll", 2400), ("Food & Fellowship", 250), ("Electric Bill", 300),
                     ("Student Housing Rent", 6750), ("Grants", 500)):   # Grants: budgeted but no activity
         conn.execute("UPDATE categories SET monthly_budget=? WHERE name=?", (b, name))
     conn.commit()
@@ -88,5 +88,6 @@ def test_year_end_better_worse_totals(app, client):
     d = year_data(conn, "2026-01")
     vt = d["variance_totals"]
     assert vt["net_variance"] == round((vt["income_variance"] or 0) + (vt["expense_variance"] or 0), 2)
-    assert vt["expense_variance"] == round(sum(l["variance"] for l in d["expenses"] if l["variance"] is not None), 2)
+    from treasurer.reports import top_level
+    assert vt["expense_variance"] == round(sum(l["variance"] for l in top_level(d["expenses"]) if l["variance"] is not None), 2)
     assert "Better / (worse)" in client.get("/reports/year/2026-01.csv").data.decode()

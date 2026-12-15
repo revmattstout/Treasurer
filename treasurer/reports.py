@@ -20,7 +20,7 @@ from datetime import date
 
 from .categorize import rule_pattern_from_description
 from .checks import GIFT_CATEGORY, SPLITTABLE, allocation as check_allocation
-from .db import RENT_CATEGORY, get_setting
+from .db import RENT_CATEGORY, get_setting, groups
 
 UNCAT_IN = "Uncategorized deposits"
 UNCAT_OUT = "Uncategorized withdrawals"
@@ -104,7 +104,7 @@ def period_totals(conn, start, end):
                 deposits_out += -amt
         elif kind == "income":
             income[cat] += amt
-        elif kind == "expense":
+        elif kind in ("expense", "group"):
             expense[cat] += -amt
         elif amt >= 0:
             income[UNCAT_IN] += amt
@@ -223,7 +223,9 @@ def build_report(conn, month):
         want = "expense" if key == "expenses" else "income"
         kinds = _kinds(conn)
         names = sorted(set(cur[key]) | set(prv[key]) | set(ytd[key]) |
-                       {n for n, b in budgets.items() if b and kinds.get(n) == want})
+                       {n for n, b in budgets.items() if b and kinds.get(n) == want} |
+                       # Every line under a heading shows each month, paid or not
+                       ({n for kids in groups(conn).values() for n in kids} if want == "expense" else set()))
         out = []
         for n in names:
             b = budgets.get(n)
@@ -238,8 +240,8 @@ def build_report(conn, month):
                 "variance": (round(cur[key].get(n, 0.0) - b, 2) if want == "income"
                              else round(b - cur[key].get(n, 0.0), 2)) if b else None,
             })
-        out.sort(key=lambda x: -abs(x["amount"]))
-        return out
+        # Biggest first; a heading goes by its total
+        return nest(conn, out, order=lambda x: -abs(x["amount"]))
 
     expense_rows = conn.execute(
         "SELECT t.id, t.date, t.description, t.amount, t.category, r.id AS receipt_id, "
@@ -339,6 +341,7 @@ def build_report(conn, month):
             "unmatched_receipts": unmatched_receipts,
         },
         "top_payees": top_payees,
+        "bills": monthly_bills(conn, month),
         "uncategorized": uncategorized,
         "payout_suspects": [dict(t) for t in payout_suspects(conn, start, end)],
     }
@@ -361,6 +364,7 @@ def report_for_ai(report):
     r["checks"] = {k: c[k] for k in ("gift_total", "gift_count", "donor_count", "rent_total", "unmatched_count")}
     r["uncategorized_count"] = len(report["uncategorized"])
     r.pop("uncategorized", None)
+    r["bills"] = [{k: b[k] for k in ("name", "status", "amount")} for b in report.get("bills") or []]
     return r
 
 
@@ -377,7 +381,9 @@ def report_csv_text(conn, month):
     for l in rep["other_income"]:
         w.writerow(["Income: other", l["name"], l["amount"], l["ytd"], l["budget"] or "", blank(l["variance"])])
     for l in rep["expenses"]:
-        w.writerow(["Expense", l["name"], l["amount"], l["ytd"], l["budget"] or "", blank(l["variance"])])
+        name = f'{l["parent"]}: {l["name"]}' if l.get("level") else l["name"]
+        sec = "Expense: subtotal" if l.get("is_group") else "Expense"
+        w.writerow([sec, name, l["amount"], l["ytd"], l["budget"] or "", blank(l["variance"])])
     s = rep["summary"]
     w.writerow(["Total", "Income", s["income"], s["ytd_income"], s["income_budget"] or "", blank(s["income_variance"])])
     w.writerow(["Total", "Expenses", s["expense"], s["ytd_expense"], s["expense_budget"] or "",
@@ -391,6 +397,13 @@ def report_csv_text(conn, month):
             "WHERE substr(t.date,1,7)=? ORDER BY t.date, t.id", (month,)):
         w.writerow([t["date"], t["description"], t["amount"], t["category"] or "Uncategorized",
                     "yes" if t["rid"] else "", t["notes"] or ""])
+    if rep["bills"]:
+        w.writerow([])
+        w.writerow(["Monthly bills"])
+        w.writerow(["Bill", "Status", "Paid", "Dates"])
+        for b in rep["bills"]:
+            w.writerow([b["name"], b["status"], b["amount"] if b["payments"] else "",
+                        ", ".join(p["date"] for p in b["payments"])])
     ck = rep["checks"]
     if ck["deposited"] or ck["unmatched"]:
         w.writerow([])
@@ -500,12 +513,83 @@ def budget_totals(conn, months=1, annual=False):
     return {"income_budget": inc, "expense_budget": exp, "net_budget": round(inc - exp, 2)}
 
 
+NOT_SPLIT = "not split"
+
+
+def nest(conn, lines, order=None):
+    """Put subcategory lines under their heading. Returns a flat list: the
+    heading line (is_group, its numbers the sum of its lines) followed by its
+    lines (level 1, in the heading's order). Other lines are unchanged.
+    Totals must add up top-level lines only (see top_level)."""
+    grp = groups(conn)
+    parent_of = {k: g for g, kids in grp.items() for k in kids}
+    units, members = [], {}
+    for l in lines:
+        g = parent_of.get(l["name"]) or (l["name"] if l["name"] in grp else None)
+        if g is None:
+            units.append(("line", l))
+            continue
+        if g not in members:
+            members[g] = []
+            units.append(("group", g))
+        members[g].append(l)
+    out = []
+    keyed = []
+    for kind, u in units:
+        if kind == "line":
+            keyed.append((u, [u]))
+            continue
+        kids = sorted(members[u], key=lambda l: grp[u].index(l["name"]) if l["name"] in grp[u] else 999)
+        kids = [{**k, "level": 1, "parent": u, "name": f"{u} ({NOT_SPLIT})" if k["name"] == u else k["name"]}
+                for k in kids]
+        head = {"name": u, "is_group": True, "level": 0}
+        for key in kids[0]:
+            if key in ("name", "level", "parent"):
+                continue
+            vals = [k.get(key) for k in kids]
+            if key == "by_month":
+                head[key] = [round(sum(x), 2) for x in zip(*vals)]
+            elif all(isinstance(v, (int, float)) or v is None for v in vals) and not isinstance(vals[0], bool):
+                nums = [v for v in vals if v is not None]
+                head[key] = round(sum(nums), 2) if nums else None
+        keyed.append((head, [head] + kids))
+    if order:
+        keyed.sort(key=lambda k: order(k[0]))
+    for _, rows in keyed:
+        out.extend(rows)
+    return out
+
+
+def top_level(lines):
+    """Lines that count toward totals: everything but the lines under a heading."""
+    return [l for l in lines if not l.get("level")]
+
+
+def monthly_bills(conn, month):
+    """Bills expected every month (Settings: Monthly bill) and whether each was
+    paid this month."""
+    start, end = month_bounds(month)
+    today = date.today().isoformat()
+    out = []
+    for c in conn.execute("SELECT name FROM categories WHERE monthly_bill=1 AND kind='expense' "
+                          "ORDER BY COALESCE(parent, name), COALESCE(sort, 999), name"):
+        paid = [dict(r) for r in conn.execute(
+            "SELECT date, -amount AS amount, description FROM transactions WHERE category=? AND amount < 0 "
+            "AND date BETWEEN ? AND ? ORDER BY date", (c["name"], start, end))]
+        last = conn.execute("SELECT MAX(date) FROM transactions WHERE category=? AND amount < 0 AND date < ?",
+                            (c["name"], start)).fetchone()[0]
+        status = "paid" if paid else ("not yet" if end >= today else "not paid")
+        out.append({"name": c["name"], "status": status, "payments": paid,
+                    "amount": round(sum(p["amount"] for p in paid), 2), "last_paid": last})
+    return out
+
+
 def column_variance_totals(income_lines, expense_lines):
     """Totals of the Better / (worse) column: the sum of each budgeted line's
     variance (income: actual - budget; expenses: budget - actual), and the net
     of the two. None where nothing is budgeted."""
     def total(lines):
-        v = [l["variance"] for l in lines if l.get("variance") is not None]
+        v = [l["variance"] for l in top_level(lines) if l.get("variance") is not None]
         return round(sum(v), 2) if v else None
     inc, exp = total(income_lines), total(expense_lines)
     net = None if inc is None and exp is None else round((inc or 0.0) + (exp or 0.0), 2)

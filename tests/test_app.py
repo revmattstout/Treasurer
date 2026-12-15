@@ -31,7 +31,7 @@ def test_import_categorize_and_report(client, app):
     cat = dict(conn.execute("SELECT description, category FROM transactions WHERE date LIKE '2026-09%'").fetchall())
     assert cat["TITHE.LY PAYOUT 090326"] == "Online Giving Payout"
     assert cat["PUBLIX #1234 VALDOSTA GA"] == "Food & Fellowship"
-    assert cat["GEORGIA POWER BILL PAY"] == "Facilities & Utilities"
+    assert cat["GEORGIA POWER BILL PAY"] == "Electric Bill"
     assert cat["SOUTH GEORGIA CONFERENCE UMC"] == "Church & Conference Support"
     assert cat["GUSTO PAYROLL"] == "Staff & Payroll"
     assert cat["CHECK 1042"] is None

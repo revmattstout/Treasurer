@@ -12,7 +12,7 @@ def test_utilities_not_flagged_but_receipts_still_match(app, client):
     rep = build_report(conn, "2026-10")
     missing = [m["description"] for m in rep["receipts"]["missing"]]
     assert "GEORGIA POWER BILL PAY" not in missing and "PUBLIX #1234 VALDOSTA GA" in missing
-    assert "Facilities & Utilities" in rep["receipts"]["exempt_categories"]
+    assert "Electric Bill" in rep["receipts"]["exempt_categories"]
     # A utility receipt that does come in is matched to its charge
     png = b"\x89PNG\r\n\x1a\n" + b"0" * 100
     client.post("/upload/receipts", data={"files": (io.BytesIO(png), "power.png")}, content_type="multipart/form-data")
@@ -24,7 +24,7 @@ def test_utilities_not_flagged_but_receipts_still_match(app, client):
 
 def test_setting_applied_once_and_can_be_turned_back_on(app, client):
     conn = connect(app.config["DATABASE"])
-    conn.execute("UPDATE categories SET receipt_required=1 WHERE name='Facilities & Utilities'")
+    conn.execute("UPDATE categories SET receipt_required=1 WHERE name='Electric Bill'")
     conn.commit()
     init_db(conn)  # the one-time change doesn't override the treasurer's later choice
-    assert conn.execute("SELECT receipt_required FROM categories WHERE name='Facilities & Utilities'").fetchone()[0] == 1
+    assert conn.execute("SELECT receipt_required FROM categories WHERE name='Electric Bill'").fetchone()[0] == 1

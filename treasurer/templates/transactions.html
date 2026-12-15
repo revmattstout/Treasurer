@@ -36,8 +36,9 @@
         <select name="category" onchange="this.form.submit()">
           <option value="">— Uncategorized —</option>
           {% set grp = namespace(k=None) %}
-          {% for c in categories %}
-            {% if c.kind != grp.k %}{% if grp.k %}</optgroup>{% endif %}<optgroup label="{{ {'income':'Income','payout':'Online giving payout','transfer':'Transfer','deposit':'Security deposits (held)','expense':'Expense'}[c.kind] }}">{% set grp.k = c.kind %}{% endif %}
+          {% for c in categories if c.kind != 'group' %}
+            {% set label = c.parent if c.parent else {'income':'Income','payout':'Online giving payout','transfer':'Transfer','deposit':'Security deposits (held)','expense':'Expense'}[c.kind] %}
+            {% if label != grp.k %}{% if grp.k %}</optgroup>{% endif %}<optgroup label="{{ label }}">{% set grp.k = label %}{% endif %}
             <option {{ 'selected' if c.name == t.category }}>{{ c.name }}</option>
           {% endfor %}</optgroup>
         </select>
