@@ -132,6 +132,11 @@ Gifts are counted **once**, from the giving records, at their gross amount by fu
 - **Uploaded giving files:** these don't say. A rent or deposit payment whose amount after fees is a round number (like $485.24 paid, $475.00 after fees) is treated as fee-covered.
 - **Gifts:** gifts with a covered fee still count in full, since the giver chose to give more.
 
+**Half-price summers (through summer 2026):** residents used to pay half rent in June and July. Those months are charged half price. Summers after 2026 are full rent.
+
+- **Before rent was counted:** a half-rent payment made in a summer month before the "Rent is counted from" month pays that summer month instead of becoming a credit. A full month's rent paid late in July still counts as an early payment for August.
+- **Change it:** on **Rent status**, pick the half-price months and the last summer the policy applied. Clear the year to charge full rent every summer.
+
 If you only upload bank statements, recategorize those payout deposits as **Donations – Cash & Check** (or another income category).
 
 ## Running it

@@ -700,6 +700,15 @@ def housing_rent():
                 set_setting(conn, "rent_tracking_start", v)
                 flash(f"Rent is now tracked from {v}." if v else
                       "Rent tracking now starts with the earliest rent payment on record.", "success")
+            elif action == "summer_policy":
+                picked = sorted({m for m in f.getlist("months") if m.isdigit() and 1 <= int(m) <= 12})
+                last = (f.get("through") or "").strip()
+                if last and not (last.isdigit() and len(last) == 4):
+                    raise ValueError("Enter the last year summers were half price, like 2026.")
+                set_setting(conn, "summer_half_months", ",".join(m.zfill(2) for m in picked))
+                set_setting(conn, "summer_half_through", last)
+                flash("Saved the half-price summer months." if picked and last else
+                      "Summers are now charged full rent in every year.", "success")
             elif action == "assign_name":
                 h.add_other_name(conn, f.get("resident_id", type=int), f.get("name", ""))
                 flash(f"Payments from “{f.get('name')}” now count toward that resident's rent.", "success")
@@ -715,7 +724,8 @@ def housing_rent():
     unassigned = [d for d in h.rent_deposits(conn) if d["remaining"] > 0.004]
     return render_template("housing_rent.html", roll=roll, month=month, months=months, residents=residents,
                            unmatched=h.unmatched_payments(conn), unassigned=unassigned,
-                           start_chosen=get_setting(conn, "rent_tracking_start"))
+                           start_chosen=get_setting(conn, "rent_tracking_start"),
+                           summer=h.summer_policy(conn))
 
 
 @bp.route("/housing/deposits", methods=["GET", "POST"])

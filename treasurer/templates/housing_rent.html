@@ -24,6 +24,17 @@
     {% if start_chosen %}<button class="link small" name="start" value="">use earliest payment</button>{% endif %}
   </form>
   <div class="muted" style="margin-top:4px">If a student owed money (or had paid ahead) before then, enter it as their opening balance under Housing → Edit.</div>
+  <form method="post" class="row" style="gap:8px;margin-top:10px">
+    {{ csrf() }}<input type="hidden" name="action" value="summer_policy">
+    <span>Half-price summer months:</span>
+    {% for num, label in [("05","May"),("06","June"),("07","July"),("08","August")] %}
+      <label class="row" style="gap:3px"><input type="checkbox" name="months" value="{{ num }}" {% if num in summer[0] %}checked{% endif %}> {{ label }}</label>
+    {% endfor %}
+    <span>through summer</span>
+    <input name="through" value="{{ summer[1] or '' }}" inputmode="numeric" size="5" aria-label="Last half-price year">
+    <button class="secondary">Save</button>
+  </form>
+  <div class="muted" style="margin-top:4px">Summers used to be half rent. Those months are charged half, and a summer payment made before rent was counted pays that month instead of becoming a credit. Later summers are full rent.</div>
 </div>
 
 <div class="stats">

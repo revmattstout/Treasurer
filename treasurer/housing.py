@@ -109,14 +109,65 @@ def tracking_start(conn):
     return month_of(first_move_in) if first_move_in else date.today().strftime("%Y-%m")
 
 
-def dues(stays, through_month, start_month=None):
-    """[(month, rent, stay)] for every month owed up to through_month."""
+def summer_policy(conn):
+    """Summers when residents paid half rent: (months like {"06", "07"}, last
+    year it applied). The policy ended after that summer."""
+    from .db import get_setting
+    months = {m.strip().zfill(2) for m in (get_setting(conn, "summer_half_months", "06,07") or "").split(",")
+              if m.strip().isdigit()}
+    through = get_setting(conn, "summer_half_through", "2026") or ""
+    return months, int(through) if through.isdigit() else None
+
+
+def is_half_price(month, policy):
+    months, through = policy or (set(), None)
+    return through is not None and month[5:7] in months and int(month[:4]) <= through
+
+
+def rent_for(month, rent, policy):
+    return round(rent / 2, 2) if is_half_price(month, policy) else rent
+
+
+def _stay_in(stays, month):
+    for s in stays:
+        if month_of(s["move_in"]) <= month and (not s["move_out"] or month_of(s["move_out"]) >= month):
+            return s
+    return None
+
+
+def summer_months_paid(stays, pays, start, policy):
+    """Half-price summer months before rent tracking starts in which this person
+    lived here and paid rent (less than a full month's rent, so it isn't an early
+    payment for the next month). Those months are charged so the payment goes
+    toward them instead of becoming a credit. {month: amount paid in it}"""
+    out = {}
+    for p in pays:
+        m = month_of(p["date"])
+        s = _stay_in(stays, m)
+        if m < start and s and is_half_price(m, policy) and p["amount"] < s["rent"] - 0.004:
+            out[m] = round(out.get(m, 0.0) + p["amount"], 2)
+    return out
+
+
+def dues(stays, through_month, start_month=None, policy=None, extra_months=()):
+    """[(month, rent, stay)] for every month owed up to through_month (summer
+    months at half price while that policy applied)."""
     out = []
     for s in stays:
         first = max(month_of(s["move_in"]), start_month or "0000-00")
         last = month_of(s["move_out"]) if s["move_out"] else through_month
         for m in months_between(first, min(last, through_month)):
-            out.append((m, s["rent"], s))
+            out.append((m, rent_for(m, s["rent"], policy), s))
+    have = {m for m, _, _ in out}
+    extra = extra_months if isinstance(extra_months, dict) else {m: None for m in extra_months}
+    for m in sorted(set(extra) - have):
+        s = _stay_in(stays, m)
+        if s and m <= through_month:
+            # Before rent tracking, a summer month is charged what was paid toward it
+            # (up to the half-price rent): it uses up that payment without making
+            # up a debt the app has no records for
+            r = rent_for(m, s["rent"], policy)
+            out.append((m, r if extra[m] is None else min(r, extra[m]), s))
     return sorted(out, key=lambda x: x[0])
 
 
@@ -128,16 +179,19 @@ def ledger(conn, stays, month, today=None, start=None):
     an earlier month before the current one."""
     today = today or date.today().isoformat()
     start = start or tracking_start(conn)
-    pays = [p for p in payments(conn, stays) if p["date"] <= today]
-    # Payments made long before rent tracking starts belong to months that aren't charged
+    policy = summer_policy(conn)
+    all_pays = [p for p in payments(conn, stays) if p["date"] <= today]
+    summer = summer_months_paid(stays, all_pays, start, policy)
+    # Payments made long before rent tracking starts belong to months that aren't
+    # charged (except summer months the person paid for, which are charged)
     cutoff = (date.fromisoformat(start + "-01") - timedelta(days=EARLY_PAYMENT_DAYS)).isoformat()
-    pays = [p for p in pays if p["date"] >= cutoff]
+    pays = [p for p in all_pays if p["date"] >= cutoff or month_of(p["date"]) in summer]
     paid = round(sum(p["amount"] for p in pays), 2)
     opening = round(sum((s["opening_balance"] or 0) for s in stays), 2)  # + owed / - credit at the start
     # Dues far enough ahead to show how far a lump sum reaches
     horizon = max(month, month_of(today))
     horizon_end = max([horizon] + [month_of(s["move_out"]) for s in stays if s["move_out"]])
-    all_dues = dues(stays, shift_month(horizon_end, 12), start)
+    all_dues = dues(stays, shift_month(horizon_end, 12), start, policy, summer)
     remaining = round(paid - opening, 2)  # an opening balance owed is paid off first; a credit adds
     paid_through, partial = None, 0.0
     status_by_month, months = {}, []
