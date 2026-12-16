@@ -310,7 +310,7 @@ Optional settings:
 - **The PDF**, for the annual records:
   - totals for the year;
   - bank balances at the start and end of the year;
-  - every income and expense category compared with the prior year and the budget (budget to date while the year is in progress);
+  - every income and expense category compared with the prior year and its annual budget (while the year is in progress, also the budget for the months so far, which Better / (worse) is measured against);
   - a month-by-month table;
   - giving, student housing, cash and receipt summaries.
 
@@ -319,6 +319,8 @@ Optional settings:
   - every transaction of the year with its category;
   - every online gift and rent payment;
   - every deposited check with who wrote it.
+
+The year-end page and the spreadsheet show the same budget columns.
 
 The twelve months always add up to the year's totals, because the report uses the same calculations as the monthly reports.
 

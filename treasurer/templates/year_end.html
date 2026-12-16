@@ -33,18 +33,25 @@
 </div>
 
 <div class="panel table-scroll">
+{% set hb = d.annual_totals.income_budget is not none %}
+{% set full = d.budget_months == 12 %}
+{% set ncol = 3 + ((2 if full else 3) if hb else 0) %}
+{% macro buds(annual, to_date, var) %}{% if hb %}<td class="num">{{ annual|money if annual is not none }}</td>{% if not full %}<td class="num">{{ to_date|money if to_date is not none }}</td>{% endif %}<td class="num {{ 'neg' if var is not none and var < 0 }}">{{ var|money if var is not none }}</td>{% endif %}{% endmacro %}
+{% set bt, vt, at = d.budget_totals, d.variance_totals, d.annual_totals %}
 <table>
-  <thead><tr><th></th><th class="num">This year</th><th class="num">Prior year</th></tr></thead>
+  <thead><tr><th></th><th class="num">This year</th><th class="num">Prior year</th>
+    {% if hb %}<th class="num">Annual budget</th>{% if not full %}<th class="num">Budget to date ({{ d.budget_months }} mo)</th>{% endif %}<th class="num">Better / (worse)</th>{% endif %}</tr></thead>
   <tbody>
-    <tr class="sub"><td colspan="3">Income</td></tr>
-    {% for l in d.income if l.amount or l.prior %}<tr><td>{{ l.name }}</td><td class="num">{{ l.amount|money }}</td><td class="num">{{ l.prior|money }}</td></tr>{% endfor %}
-    <tr class="total"><td>Total income</td><td class="num">{{ s.income|money }}</td><td class="num">{{ s.prior_income|money }}</td></tr>
-    <tr class="sub"><td colspan="3">Expenses</td></tr>
-    {% for l in d.expenses if l.amount or l.prior %}<tr class="{{ 'group' if l.is_group }}{{ ' child' if l.level }}"><td>{{ l.name }}</td><td class="num">{{ l.amount|money }}</td><td class="num">{{ l.prior|money }}</td></tr>{% endfor %}
-    <tr class="total"><td>Total expenses</td><td class="num">{{ s.expense|money }}</td><td class="num">{{ s.prior_expense|money }}</td></tr>
-    <tr class="total"><td>Net income (loss)</td><td class="num {{ 'neg' if s.net < 0 }}">{{ s.net|money }}</td><td class="num">{{ s.prior_net|money }}</td></tr>
+    <tr class="sub"><td colspan="{{ ncol }}">Income</td></tr>
+    {% for l in d.income if l.amount or l.prior or l.annual %}<tr><td>{{ l.name }}</td><td class="num">{{ l.amount|money }}</td><td class="num">{{ l.prior|money }}</td>{{ buds(l.annual, l.budget, l.variance) }}</tr>{% endfor %}
+    <tr class="total"><td>Total income</td><td class="num">{{ s.income|money }}</td><td class="num">{{ s.prior_income|money }}</td>{{ buds(at.income_budget, bt.income_budget, vt.income_variance) }}</tr>
+    <tr class="sub"><td colspan="{{ ncol }}">Expenses</td></tr>
+    {% for l in d.expenses if l.amount or l.prior or l.annual %}<tr class="{{ 'group' if l.is_group }}{{ ' child' if l.level }}"><td>{{ l.name }}</td><td class="num">{{ l.amount|money }}</td><td class="num">{{ l.prior|money }}</td>{{ buds(l.annual, l.budget, l.variance) }}</tr>{% endfor %}
+    <tr class="total"><td>Total expenses</td><td class="num">{{ s.expense|money }}</td><td class="num">{{ s.prior_expense|money }}</td>{{ buds(at.expense_budget, bt.expense_budget, vt.expense_variance) }}</tr>
+    <tr class="total"><td>Net income (loss)</td><td class="num {{ 'neg' if s.net < 0 }}">{{ s.net|money }}</td><td class="num">{{ s.prior_net|money }}</td>{{ buds(at.net_budget, bt.net_budget, vt.net_variance) }}</tr>
   </tbody>
 </table>
-<p class="small muted">Categories with no activity in either year are hidden here; the PDF lists every category.</p>
+{% if hb and not full %}<p class="small muted">The year is in progress, so Better / (worse) compares with the budget for the {{ d.budget_months }} months so far.</p>{% endif %}
+<p class="small muted">Categories with no activity in either year and no budget are hidden here; the PDF lists every category.</p>
 </div>
 {% endblock %}

@@ -56,3 +56,20 @@ def test_pdf_and_csv(app, client, conn):
     body = c.data.decode()
     assert c.status_code == 200 and "GUSTO PAYROLL" in body and "Riley Patel" in body
     assert "Month-end balance" in body
+
+
+def test_annual_budget_shown(app, client, conn):
+    conn.execute("UPDATE categories SET annual_budget=1200 WHERE name='Electric Bill'")
+    conn.execute("UPDATE categories SET annual_budget=6000 WHERE name='Student Housing Rent'")
+    conn.commit()
+    d = year_end.year_data(conn, "2026-01")
+    elec = next(l for l in d["expenses"] if l["name"] == "Electric Bill")
+    head = next(l for l in d["expenses"] if l["name"] == "Facilities & Utilities")
+    assert elec["annual"] == 1200 and head["annual"] == 1200
+    assert d["annual_totals"]["expense_budget"] == 1200 and d["annual_totals"]["net_budget"] == 4800
+    page = client.get("/reports/year?year=2026-01").get_data(as_text=True)
+    assert "Annual budget" in page and "$1,200.00" in page and "$4,800.00" in page
+    csv_text = year_end.year_csv(conn, "2026-01")
+    assert "Annual budget" in csv_text.splitlines()[2]
+    text = "\n".join(p.extract_text() for p in pdfplumber.open(io.BytesIO(year_end.year_pdf(conn, "2026-01"))).pages)
+    assert "Annual budget" in text and "1,200.00" in text

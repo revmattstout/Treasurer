@@ -69,7 +69,7 @@ def year_data(conn, first):
             amt = round(year[key].get(n, 0.0), 2)
             bud = round(b * budget_months / 12, 2) if b else None
             out.append({"name": n, "amount": amt, "prior": round(prior[key].get(n, 0.0), 2),
-                        "budget": bud,
+                        "budget": bud, "annual": round(b, 2) if b else None,
                         "variance": (round(amt - bud, 2) if kind == "income" else round(bud - amt, 2)) if b else None,
                         "by_month": [round(monthly[m][key].get(n, 0.0), 2) for m in months]})
         # Subcategories under their heading (Facilities & Utilities)
@@ -77,7 +77,7 @@ def year_data(conn, first):
 
     funds = sorted(set(year["giving_by_fund"]) | set(prior["giving_by_fund"]))
     giving_lines = [{"name": f"Online giving: {f}", "amount": round(year["giving_by_fund"].get(f, 0.0), 2),
-                     "prior": round(prior["giving_by_fund"].get(f, 0.0), 2), "budget": None, "variance": None,
+                     "prior": round(prior["giving_by_fund"].get(f, 0.0), 2), "budget": None, "annual": None, "variance": None,
                      "by_month": [round(monthly[m]["giving_by_fund"].get(f, 0.0), 2) for m in months]}
                     for f in funds]
     income_lines = giving_lines + lines("other_income", "income")
@@ -113,6 +113,7 @@ def year_data(conn, first):
         "complete": complete,
         "budget_months": budget_months,
         "budget_totals": budget_totals(conn, budget_months, annual=True),
+        "annual_totals": budget_totals(conn, 12, annual=True),   # the whole year's budget
         "through": last_with_data,
         "summary": {"income": year["total_income"], "expense": year["total_expense"], "net": year["net"],
                     "prior_income": prior["total_income"], "prior_expense": prior["total_expense"],
@@ -148,26 +149,27 @@ def year_csv(conn, first):
     org = get_setting(conn, "org_name", "VSU Wesley Foundation")
     buf = io.StringIO()
     w = csv.writer(buf)
+    full = d["budget_months"] == 12   # in progress: also the budget for the months so far
+    blank = lambda v: "" if v is None else v
+    buds = lambda annual, to_date: [blank(annual)] + ([] if full else [blank(to_date)])
     w.writerow([f"{org} — Year-end report", d["label"], f"{d['period']['start']} to {d['period']['end']}"])
     w.writerow([])
     w.writerow(["Section", "Line"] + [date.fromisoformat(m + "-01").strftime("%b %Y") for m in d["months"]] +
-               ["Year total", "Prior year",
-                "Annual budget" if d["budget_months"] == 12 else f"Budget to date ({d['budget_months']} mo)",
-                "Better / (worse)"])
+               ["Year total", "Prior year", "Annual budget"] +
+               ([] if full else [f"Budget to date ({d['budget_months']} mo)"]) + ["Better / (worse)"])
     for sec, rows in (("Income", d["income"]), ("Expense", d["expenses"])):
         for l in rows:
             name = f'{l["parent"]}: {l["name"]}' if l.get("level") else l["name"]
-            w.writerow([sec + (": subtotal" if l.get("is_group") else ""), name] + l["by_month"] + [l["amount"], l["prior"], l["budget"] or "",
-                                                            "" if l["variance"] is None else l["variance"]])
+            w.writerow([sec + (": subtotal" if l.get("is_group") else ""), name] + l["by_month"] + [l["amount"], l["prior"]] +
+                      buds(l.get("annual"), l["budget"]) + [blank(l["variance"])])
     s = d["summary"]
-    bt, vt = d["budget_totals"], d["variance_totals"]
-    blank = lambda v: "" if v is None else v
+    bt, vt, at = d["budget_totals"], d["variance_totals"], d["annual_totals"]
     w.writerow(["Total", "Income"] + [t["income"] for t in d["monthly_totals"]] +
-               [s["income"], s["prior_income"], blank(bt["income_budget"]), blank(vt["income_variance"])])
+               [s["income"], s["prior_income"]] + buds(at["income_budget"], bt["income_budget"]) + [blank(vt["income_variance"])])
     w.writerow(["Total", "Expenses"] + [t["expense"] for t in d["monthly_totals"]] +
-               [s["expense"], s["prior_expense"], blank(bt["expense_budget"]), blank(vt["expense_variance"])])
+               [s["expense"], s["prior_expense"]] + buds(at["expense_budget"], bt["expense_budget"]) + [blank(vt["expense_variance"])])
     w.writerow(["Total", "Net"] + [t["net"] for t in d["monthly_totals"]] +
-               [s["net"], s["prior_net"], blank(bt["net_budget"]), blank(vt["net_variance"])])
+               [s["net"], s["prior_net"]] + buds(at["net_budget"], bt["net_budget"]) + [blank(vt["net_variance"])])
     w.writerow(["Bank", "Month-end balance"] + [m["ending"] if m["ending"] is not None else "" for m in d["month_end"]])
     w.writerow([])
     w.writerow(["Transactions"])
@@ -249,8 +251,10 @@ def year_pdf(conn, first, logo_path=None):
 
     # Statement of activities: year vs prior year vs budget
     has_budget = any(l["budget"] for l in d["income"] + d["expenses"])
-    bud_label = "Annual budget" if d["budget_months"] == 12 else f"Budget to date ({d['budget_months']} mo)"
-    hdr = ["", "This year", "Prior year", "Change"] + ([bud_label, "Better / (worse)"] if has_budget else [])
+    full = d["budget_months"] == 12   # in progress: also the budget for the months so far
+    bud_cols = ["Annual budget"] + ([] if full else [f"Budget to date ({d['budget_months']} mo)"])
+    hdr = ["", "This year", "Prior year", "Change"] + (bud_cols + ["Better / (worse)"] if has_budget else [])
+    var_col = len(hdr) - 1
     rows, st = [hdr], []
 
     def section(label):
@@ -258,10 +262,13 @@ def year_pdf(conn, first, logo_path=None):
         st.extend([("BACKGROUND", (0, len(rows) - 1), (-1, len(rows) - 1), SHADE),
                    ("FONTNAME", (0, len(rows) - 1), (-1, len(rows) - 1), "Helvetica-Bold")])
 
-    def line(name, amt, prior, budget=None, var=None, bold=False, rule=False):
+    def line(name, amt, prior, budget=None, var=None, bold=False, rule=False, annual=None):
         r = [name, money(amt), money(prior), money(round(amt - prior, 2))]
         if has_budget:
-            r += [money(budget) if budget is not None else "", money(var) if var is not None else ""]
+            r += [money(annual) if annual is not None else ""]
+            if not full:
+                r += [money(budget) if budget is not None else ""]
+            r += [money(var) if var is not None else ""]
         rows.append(r)
         i = len(rows) - 1
         if bold:
@@ -269,22 +276,24 @@ def year_pdf(conn, first, logo_path=None):
         if rule:
             st.append(("LINEABOVE", (0, i), (-1, i), 0.9, INK))
         if var is not None and var < 0:
-            st.append(("TEXTCOLOR", (5, i), (5, i), RED))
+            st.append(("TEXTCOLOR", (var_col, i), (var_col, i), RED))
 
     section("Income")
     for l in d["income"]:
-        line(l["name"], l["amount"], l["prior"], l["budget"], l["variance"])
-    bt, vt = d["budget_totals"], d["variance_totals"]
+        line(l["name"], l["amount"], l["prior"], l["budget"], l["variance"], annual=l.get("annual"))
+    bt, vt, at = d["budget_totals"], d["variance_totals"], d["annual_totals"]
     line("Total income", s["income"], s["prior_income"], bt["income_budget"], vt["income_variance"],
-         bold=True, rule=True)
+         bold=True, rule=True, annual=at["income_budget"])
     section("Expenses")
     for l in d["expenses"]:
-        line(l["name"], l["amount"], l["prior"], l["budget"], l["variance"], bold=l.get("is_group", False))
+        line(l["name"], l["amount"], l["prior"], l["budget"], l["variance"], bold=l.get("is_group", False),
+             annual=l.get("annual"))
         if l.get("level"):
             st.append(("LEFTPADDING", (0, len(rows) - 1), (0, len(rows) - 1), 14))
     line("Total expenses", s["expense"], s["prior_expense"], bt["expense_budget"], vt["expense_variance"],
-         bold=True, rule=True)
-    line("Net income (loss)", s["net"], s["prior_net"], bt["net_budget"], vt["net_variance"], bold=True, rule=True)
+         bold=True, rule=True, annual=at["expense_budget"])
+    line("Net income (loss)", s["net"], s["prior_net"], bt["net_budget"], vt["net_variance"], bold=True, rule=True,
+         annual=at["net_budget"])
     first_col = 3.2 * inch
     soa = Table(rows, colWidths=[first_col] + [(width - first_col) / (len(hdr) - 1)] * (len(hdr) - 1),
                 repeatRows=1, hAlign="LEFT")
